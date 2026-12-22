@@ -1,0 +1,226 @@
+[
+  {
+    "id": "tencent-web-search",
+    "name": "腾讯联网搜索",
+    "cli": "tencent-web-search",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "搜索公开网页、新闻和政策，支持限定站点与近期范围；整理摘要并保留来源链接。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "skill-creator",
+    "name": "创建个人 Skill",
+    "cli": "personal-skills",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "把已验证的重复工作流程保存为个人 Skill，或更新已有步骤；可在“我的 Skills”管理，后续请求生效。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "qichacha",
+    "name": "企查查企业数据",
+    "cli": "qichacha",
+    "version": "1.0.10",
+    "versionSource": "skill",
+    "description": "按企业名称或统一社会信用代码查询工商、股权、经营风险、司法、知识产权和招投标信息。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "zhihu",
+    "name": "知乎搜索与直答",
+    "cli": "zhihu",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "搜索知乎与全网内容、查看知乎热榜，或使用知乎直答整理公开资料与社区观点。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "grafana-gcx",
+    "name": "Grafana 监控查询",
+    "cli": "gcx",
+    "version": "0.4.4",
+    "versionSource": "skill",
+    "description": "使用固定版本 gcx CLI 查询已配置 Grafana 环境中的仪表盘、告警、SLO、指标、日志与链路；变更操作前需明确确认。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "scm-git",
+    "name": "SCM 代码协作",
+    "cli": "git / scm",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "在当前绑定的 Gitea 仓库同步代码、创建 PR 或 Issue、审查 PR；本人 PR 记录自审意见，他人 PR 可审批，合并需单独明确要求。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "video-library",
+    "name": "语义视频库",
+    "cli": "video-library",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "把指定视频导入个人视频库，再按画面、说话内容或字幕查找片段，返回可查看的时间范围。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "image-library",
+    "name": "语义图片库",
+    "cli": "image-library",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "把指定 JPEG、PNG 或 WebP 图片导入个人图片库，再按画面、图片文字或标签搜索和查看。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "dws",
+    "name": "钉钉工作空间",
+    "cli": "dws",
+    "version": "1.0.63",
+    "versionSource": "skill",
+    "description": "在本人授权范围内处理钉钉文档、表格、日历、通讯录、群聊、待办、审批和工作日志。",
+    "availability": "国内模型",
+    "deepseekOnly": true
+  },
+  {
+    "id": "wecom-cli",
+    "name": "企业微信",
+    "cli": "wecom-cli",
+    "version": "1.1.0",
+    "versionSource": "skill",
+    "description": "查询已授权的企微资料、确认后发送文本，或按明确要求把任务文件发给本人；支持从本人企微单聊继续当前任务。",
+    "availability": "国内模型 · 仅任务所有者 · 需要绑定",
+    "deepseekOnly": true
+  },
+  {
+    "id": "bind-dingtalk-group",
+    "name": "任务绑定钉钉",
+    "cli": "TuGantry",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "将当前任务接入已验证的本人钉钉单聊，或绑定指定钉钉群，让通过身份与权限校验的成员接续工作。",
+    "availability": "国内模型 · 仅任务所有者",
+    "deepseekOnly": true
+  },
+  {
+    "id": "xiaohongshu-cli",
+    "name": "小红书",
+    "cli": "xhs",
+    "version": "0.6.4",
+    "versionSource": "skill",
+    "description": "扫码授权后搜索、阅读和整理小红书内容；互动、发布或删除前需确认具体操作。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "dreamina-cli",
+    "name": "即梦",
+    "cli": "dreamina",
+    "version": "1.4.11",
+    "versionSource": "skill",
+    "description": "通过即梦按文字生成图片或视频，查询积分、任务进度与结果；生成会消耗共享权益，提交前需确认。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "niuflux",
+    "name": "NiuFlux 图像与视频",
+    "cli": "niuflux",
+    "version": "1.3.0",
+    "versionSource": "tugantry",
+    "description": "在聊天中通过 NiuFlux 服务生成图片或4–15秒视频，默认5秒720p横屏，确认后在原消息查看作品。",
+    "availability": "已配置 NiuFlux 时可用 · 仅任务所有者",
+    "runtimeEngines": [
+      "pi",
+      "codex"
+    ],
+    "featureFlag": "TUGANTRY_NIUFLUX_CHAT_ENABLED"
+  },
+  {
+    "id": "minimax-h3",
+    "name": "MiniMax H3",
+    "cli": "minimax",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "用 image-01 文生图或 MiniMax H3 文生视频，查询进度并保存结果；付费生成前需确认。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "hunyuan-3d",
+    "name": "混元生 3D",
+    "cli": "hunyuan-3d",
+    "version": "1.0.1",
+    "versionSource": "tugantry",
+    "description": "用混元生 3D Pro 将中文描述或一张任务图片生成 3D 模型和预览图；付费生成前需确认。",
+    "availability": "所有已支持模型 · 仅任务所有者"
+  },
+  {
+    "id": "markitdown",
+    "name": "文档转 Markdown",
+    "cli": "markitdown",
+    "version": "0.1.6",
+    "versionSource": "skill",
+    "description": "把当前任务中的 PDF、Office、HTML 等文件转换为 Markdown，便于提取、总结或比较正文；不保证还原原版式。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "office-documents",
+    "name": "Office 文档编辑",
+    "cli": "office-python",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "根据任务资料创建或编辑 Word、Excel、PowerPoint 文件，交付可下载的 DOCX、XLSX 或 PPTX。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "patent-disclosure",
+    "name": "中国专利材料",
+    "cli": "TuGantry",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "根据技术材料整理专利点、交底书和审查意见答复草稿，或解读已有专利；供发明人及代理师复核。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "flint-chart",
+    "name": "Flint Chart 图表",
+    "cli": "flint-chart",
+    "version": "1.2.2",
+    "versionSource": "skill",
+    "description": "把已整理的数据制作成交互图表和 PNG 快照，用于趋势、比较、分布或构成分析；也可按需输出 SVG。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "mermaid-diagrams",
+    "name": "Mermaid 图示",
+    "cli": "TuGantry",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "把业务流程、交互时序、状态或数据关系画成简洁图示；在回答中查看，源码通过图表按钮查看或复制。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "playwright-cli",
+    "name": "Playwright 浏览器自动化",
+    "cli": "playwright-cli",
+    "version": "0.1.17",
+    "versionSource": "skill",
+    "description": "使用隔离浏览器读取和操作公开网页、检查页面并保存截图；本人已登录的页面请用“本地电脑使用”。",
+    "availability": "所有已支持模型"
+  },
+  {
+    "id": "local-computer",
+    "name": "本地电脑使用",
+    "cli": "local-computer",
+    "version": "3.3.1",
+    "versionSource": "tugantry",
+    "description": "连接本人 Mac 或 Windows 电脑，在专用浏览器中读取已登录或内网页面，并按需导入、导出任务文件。",
+    "availability": "所有已支持模型 · 仅未共享个人任务 · 需要连接器"
+  },
+  {
+    "id": "tencent-ocr",
+    "name": "腾讯云 OCR",
+    "cli": "tencent-ocr",
+    "version": "1.0.0",
+    "versionSource": "tugantry",
+    "description": "识别任务图片或 PDF 指定页的文字，可保留文字位置与置信度；适合截图和扫描件提字。",
+    "availability": "所有已支持模型"
+  }
+]

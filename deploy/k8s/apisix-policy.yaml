@@ -1,0 +1,18 @@
+# Optional APISIX BackendTrafficPolicy for SSE/long-running agent tasks (60s connect, 3600s read/send).
+# Applied automatically by deploy/volcengine/vke/ when APISIX is enabled; on clusters with
+# APISIX Ingress Controller CRDs installed, apply alongside deploy/k8s/:
+#   kubectl apply -f deploy/k8s/apisix-policy.yaml
+apiVersion: apisix.apache.org/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: tugantry-backend-sse-timeouts
+  namespace: tugantry
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: tugantry-backend
+  timeout:
+    connect: 60s
+    read: 3600s
+    send: 3600s

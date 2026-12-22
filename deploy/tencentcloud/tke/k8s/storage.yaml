@@ -1,0 +1,13 @@
+# Retain-mode Tencent Cloud CBS CSI StorageClass for multi-tenant per-user TuGantry workspaces.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: tugantry-cbs-retain
+provisioner: com.tencent.cloud.csi.cbs
+parameters:
+  diskType: CLOUD_SSD
+  diskChargeType: POSTPAID_BY_HOUR
+  fsType: ext4
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

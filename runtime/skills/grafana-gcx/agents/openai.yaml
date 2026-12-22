@@ -1,0 +1,4 @@
+interface:
+  display_name: "Grafana 监控查询"
+  short_description: "通过 gcx CLI 查询 Grafana 仪表盘、告警、指标、日志与链路"
+  default_prompt: "Use $grafana-gcx to inspect Grafana dashboards, alerts, metrics, or logs via the controlled gcx CLI."

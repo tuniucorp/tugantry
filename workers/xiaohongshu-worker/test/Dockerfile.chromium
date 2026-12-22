@@ -1,0 +1,17 @@
+# Local comparison only; not part of release image builds.
+ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.58.2-noble
+FROM ${PLAYWRIGHT_IMAGE} AS existing_browser
+FROM tugantry/xiaohongshu-worker:qr-single-fixed
+
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update \
+ && apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends libnspr4 libnss3 libgbm1 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=existing_browser /ms-playwright/chromium-1232 /ms-playwright/chromium-1232
+COPY runtime/xhs-auth.py /opt/tugantry/xiaohongshu/xhs-auth-baseline.py
+COPY workers/xiaohongshu-worker/test/existing-chromium-auth.py /opt/tugantry/xiaohongshu/xhs-auth.py
+RUN /opt/tugantry/xiaohongshu/.venv/bin/python -c 'from importlib.metadata import version; assert version("xiaohongshu-cli") == "0.6.4"; assert version("playwright") == "1.58.0"' \
+ && test -x /ms-playwright/chromium-1232/chrome-linux/chrome \
+ && chmod -R a+rX,go-w /ms-playwright/chromium-1232 \
+ && chmod 0444 /opt/tugantry/xiaohongshu/xhs-auth.py /opt/tugantry/xiaohongshu/xhs-auth-baseline.py
+USER 10001:10001

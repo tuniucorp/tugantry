@@ -1,0 +1,39 @@
+{
+  "name": "tugantry-connector",
+  "version": "0.4.4",
+  "private": true,
+  "author": "Tuniu Corporation",
+  "description": "TuGantry connector for macOS and Windows 10",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm run build:renderer && npm run build:icon",
+    "build:renderer": "tsc --noEmit && vite build",
+    "build:icon": "node scripts/build-icon.mjs",
+    "dev:web": "vite --host 127.0.0.1",
+    "dev": "npm run vendor && npm run build:icon && tauri dev",
+    "test": "npm run test:platform && npm run build && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "vendor:frpc": "node scripts/fetch-frpc.mjs",
+    "vendor:agent-browser": "node scripts/fetch-agent-browser.mjs",
+    "vendor": "npm run vendor:frpc && npm run vendor:agent-browser",
+    "dist:mac:arm64": "npm run vendor && npm run build && tauri build --target aarch64-apple-darwin --bundles dmg",
+    "dist:mac:x64": "npm run vendor && npm run build && tauri build --target x86_64-apple-darwin --bundles dmg",
+    "dist:mac": "npm run dist:mac:arm64",
+    "dist:mac:notarized": "npm run dist:mac && bash scripts/notarize-dmgs.sh",
+    "dist:win": "npm run vendor && npm run build && tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked",
+    "build:windows": "node scripts/build-windows.mjs",
+    "build:windows:cross": "node scripts/build-windows.mjs --cross-from-macos",
+    "test:platform": "node --test scripts/platforms.test.mjs scripts/release-checks.test.mjs scripts/windows-artifacts.test.mjs scripts/agent-browser-source.test.mjs scripts/renderer-diagnostics.test.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.11.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.4",
+    "@types/node": "24.0.13",
+    "typescript": "5.8.3",
+    "vite": "7.3.8"
+  }
+}

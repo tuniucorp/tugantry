@@ -1,0 +1,4 @@
+interface:
+  display_name: "Office 文档编辑"
+  short_description: "创建编辑 Office 文件，将 PPTX 转为 PDF 和逐页预览"
+  default_prompt: "使用 $office-documents 在当前任务创建或编辑 Office 文件，或将 PPTX 渲染为普通 PDF 和预览。"

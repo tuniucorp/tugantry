@@ -1,0 +1,9 @@
+{
+  "defaultProfile": "tugantry",
+  "profiles": {
+    "tugantry": {
+      "timeout": 30,
+      "servers": {}
+    }
+  }
+}

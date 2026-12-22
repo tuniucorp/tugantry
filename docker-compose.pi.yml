@@ -1,0 +1,289 @@
+x-hardened-worker: &hardened-worker
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+x-worker-healthcheck: &worker-healthcheck
+  interval: 15s
+  timeout: 2s
+  retries: 30
+
+services:
+  pi-runtime:
+    image: ${PI_RUNTIME_LOCAL_IMAGE:-tugantry/pi-runtime:local}
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile.local
+      args:
+        RUNTIME_ENGINE: ${LOCAL_RUNTIME_ENGINE:-pi}
+    environment:
+      BRIDGE_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_RUNTIME_ENGINE: ${LOCAL_RUNTIME_ENGINE:-pi}
+      # make dev-pi derives the opaque key for the fixed local-developer identity.
+      # Local development uses one Supervisor to exercise Alice/Bob routing.
+      # Production creates one Runtime per immutable employee resource key.
+      RESOURCE_KEY: ${LOCAL_RUNTIME_RESOURCE_KEY:-*}
+      TUGANTRY_LOCAL_PRIMARY_PRINCIPAL: ${LOCAL_PRIMARY_RUNTIME_RESOURCE_KEY:-}
+      TUGANTRY_COLLABORATOR_CHAT_ONLY_FALLBACK: "1"
+      TUGANTRY_MODEL_PROVIDER: ${LOCAL_MODEL_PROVIDER:-deepseek}
+      TUGANTRY_MODEL_ID: ${LOCAL_MODEL_ID:-deepseek-flash}
+      TUGANTRY_MODEL_API_KEY: ${LOCAL_MODEL_API_KEY:-${DEEPSEEK_API_KEY:-}}
+      TUGANTRY_DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      TUGANTRY_LITELLM_BASE_URL: ${LOCAL_LITELLM_BASE_URL:-https://api.deepseek.com/v1}
+      TUGANTRY_LITELLM_MODELS: ${LOCAL_LITELLM_MODELS:-}
+      TUGANTRY_LITELLM_API_KEY: ${LOCAL_PI_LITELLM_API_KEY:-}
+      TUGANTRY_LITELLM_CODEX_API_KEY: ${LOCAL_CODEX_LITELLM_API_KEY:-}
+      TUGANTRY_OPENAI_PROXY_URL: ${LOCAL_OPENAI_PROXY_URL:-}
+      TUGANTRY_OPENAI_PROXY_USERNAME: ${LOCAL_OPENAI_PROXY_USERNAME:-}
+      TUGANTRY_OPENAI_PROXY_PASSWORD: ${LOCAL_OPENAI_PROXY_PASSWORD:-}
+      TUGANTRY_DREAMINA_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/dreamina/execute
+      TUGANTRY_DREAMINA_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_DREAMINA_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_QICHACHA_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/qichacha/execute
+      TUGANTRY_QICHACHA_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_QICHACHA_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_ZHIHU_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/zhihu/execute
+      TUGANTRY_ZHIHU_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_ZHIHU_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_BROWSER_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/browser/execute
+      TUGANTRY_BROWSER_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_BROWSER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_OCR_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/ocr/recognize
+      TUGANTRY_OCR_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_OCR_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_MEDIA_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/media/process
+      TUGANTRY_MEDIA_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_MEDIA_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_MARKITDOWN_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/markitdown/convert
+      TUGANTRY_MARKITDOWN_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_MARKITDOWN_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_CHART_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/charts/render
+      TUGANTRY_CHART_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_CHART_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_XHS_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/xiaohongshu/execute
+      TUGANTRY_XHS_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_XHS_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_TASK_ADMIN_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/task-admin/execute
+      TUGANTRY_TASK_ADMIN_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      GIT_CONFIG_GLOBAL: /var/run/tugantry/git-author/config
+      TUGANTRY_GIT_AUTHOR_FILE: /var/run/tugantry/git-author/author.json
+      TUGANTRY_GITEA_GIT_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/gitea/git
+      MAX_CONCURRENT_TURNS: "3"
+      MAX_QUEUED_TURNS: "10"
+      PI_SKIP_VERSION_CHECK: "1"
+    ports:
+      - "127.0.0.1:${RUNTIME_HOST_PORT:-8787}:8787"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - pi-workspace:/workspace
+      - ./.local-secrets/runtime-auth/gitea/credential.json.authors/${LOCAL_RESOURCE_KEY:-local-developer}:/var/run/tugantry/git-author:ro
+      - ./.local-secrets/runtime-auth/openai:/home/tugantry/.codex-openai-tugantry
+      - type: bind
+        source: ./.local-secrets/runtime-auth/dws/config
+        target: /home/node/.dws
+      - type: bind
+        source: ./.local-secrets/runtime-auth/dws/keychain
+        target: /home/node/.local/share/dws-cli
+      - type: bind
+        source: ./.local-secrets/runtime-auth/internal-mcp
+        target: /run/tugantry-auth/internal-mcp
+        read_only: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+
+  browser-worker:
+    <<: *hardened-worker
+    image: ${BROWSER_LOCAL_IMAGE:-tugantry/browser:local}
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    environment:
+      BROWSER_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+    ports:
+      - "127.0.0.1:${BROWSER_HOST_PORT:-8795}:8795"
+    shm_size: 256m
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=1g,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8795/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  dreamina-adapter:
+    <<: *hardened-worker
+    image: ${DREAMINA_ADAPTER_LOCAL_IMAGE:-tugantry/dreamina-adapter:local}
+    build: { context: ., dockerfile: workers/dreamina-adapter/Dockerfile.local }
+    environment:
+      PORT: "8790"
+      HOME: /home/tugantry
+      DREAMINA_ADAPTER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+    ports:
+      - "127.0.0.1:${DREAMINA_ADAPTER_HOST_PORT:-8790}:8790"
+    volumes:
+      - ./.local-secrets/runtime-auth/dreamina:/home/tugantry/.local/share/dreamina
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=1g,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+
+  qichacha-worker:
+    <<: *hardened-worker
+    image: ${QICHACHA_WORKER_LOCAL_IMAGE:-tugantry/qichacha-worker:local}
+    build: { context: ., dockerfile: workers/qichacha-worker/Dockerfile.local }
+    environment:
+      PORT: "8805"
+      QICHACHA_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      QICHACHA_API_KEY_FILE: /run/tugantry-secrets/qichacha-api-key
+    volumes:
+      - ${LOCAL_QICHACHA_API_KEY_FILE:?set LOCAL_QICHACHA_API_KEY_FILE}:/run/tugantry-secrets/qichacha-api-key:ro
+    ports:
+      - "127.0.0.1:${QICHACHA_WORKER_HOST_PORT:-8805}:8805"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8805/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+
+  ocr-adapter:
+    <<: *hardened-worker
+    image: ${OCR_ADAPTER_LOCAL_IMAGE:-tugantry/ocr-adapter:local}
+    build:
+      context: .
+      dockerfile: workers/ocr-adapter/Dockerfile.local
+    working_dir: /tmp
+    environment:
+      PORT: "8792"
+      OCR_ADAPTER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TENCENTCLOUD_SECRET_ID: ${TENCENT_ASR_SECRET_ID:-}
+      TENCENTCLOUD_SECRET_KEY: ${TENCENT_ASR_SECRET_KEY:-}
+      TENCENTCLOUD_REGION: ${TENCENT_OCR_REGION:-ap-guangzhou}
+    ports:
+      - "127.0.0.1:${OCR_ADAPTER_HOST_PORT:-8792}:8792"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8792/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  media-worker:
+    <<: *hardened-worker
+    image: ${MEDIA_WORKER_LOCAL_IMAGE:-tugantry/media-worker:local}
+    build:
+      context: .
+      dockerfile: workers/media-worker/Dockerfile.local
+    environment:
+      PORT: "8793"
+      MEDIA_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      MEDIA_MAX_CONCURRENT: "2"
+    ports:
+      - "127.0.0.1:${MEDIA_WORKER_HOST_PORT:-8793}:8793"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=96m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8793/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  markitdown-worker:
+    <<: *hardened-worker
+    image: ${MARKITDOWN_WORKER_LOCAL_IMAGE:-tugantry/markitdown-worker:local}
+    build: { context: ., dockerfile: workers/markitdown-worker/Dockerfile.local }
+    environment:
+      PORT: "8794"
+      MARKITDOWN_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+    ports:
+      - "127.0.0.1:${MARKITDOWN_WORKER_HOST_PORT:-8794}:8794"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8794/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  chart-worker:
+    <<: *hardened-worker
+    image: ${CHART_WORKER_LOCAL_IMAGE:-tugantry/chart-worker:local}
+    build: { context: ., dockerfile: workers/chart-worker/Dockerfile.local }
+    environment:
+      PORT: "8802"
+      CHART_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+    ports:
+      - "127.0.0.1:${CHART_WORKER_HOST_PORT:-8802}:8802"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8802/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  xiaohongshu-worker:
+    <<: *hardened-worker
+    image: ${XIAOHONGSHU_WORKER_LOCAL_IMAGE:-tugantry/xiaohongshu-worker:local}
+    build: { context: ., dockerfile: workers/xiaohongshu-worker/Dockerfile.local }
+    environment:
+      PORT: "8795"
+      XIAOHONGSHU_WORKER_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+    ports:
+      - "127.0.0.1:${XIAOHONGSHU_WORKER_HOST_PORT:-8796}:8795"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8795/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  file-browser:
+    image: ${FILE_BROWSER_IMAGE:-filebrowser/filebrowser:v2.63.18}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /srv/workspace/.tugantry/filebrowser
+        if [ ! -f /srv/workspace/.tugantry/filebrowser/filebrowser.db ]; then
+          /bin/filebrowser config init --database /srv/workspace/.tugantry/filebrowser/filebrowser.db
+        fi
+        /bin/filebrowser config set --database /srv/workspace/.tugantry/filebrowser/filebrowser.db \
+          --auth.method proxy --auth.header X-TuGantry-User \
+          --baseURL /api/v1/files --branding.name "TuGantry Files" \
+          --branding.disableExternal --disableExec --locale zh-cn --hideDotfiles=true \
+          --perm.admin=false --perm.execute=false --perm.create=true \
+          --perm.rename=true --perm.modify=true --perm.delete=true \
+          --perm.share=false --perm.download=false
+        if /bin/filebrowser users find "$${TUGANTRY_FILE_BROWSER_USER}" --database /srv/workspace/.tugantry/filebrowser/filebrowser.db >/dev/null 2>&1; then
+          /bin/filebrowser users update "$${TUGANTRY_FILE_BROWSER_USER}" --database /srv/workspace/.tugantry/filebrowser/filebrowser.db --perm.download=false
+        fi
+        if /bin/filebrowser users find "$${TUGANTRY_FILE_BROWSER_PREVIEW_USER}" --database /srv/workspace/.tugantry/filebrowser/filebrowser.db >/dev/null 2>&1; then
+          /bin/filebrowser users update "$${TUGANTRY_FILE_BROWSER_PREVIEW_USER}" --database /srv/workspace/.tugantry/filebrowser/filebrowser.db --scope . --lockPassword=true --perm.admin=false --perm.execute=false --perm.create=false --perm.rename=false --perm.modify=false --perm.delete=false --perm.share=false --perm.download=true
+        else
+          /bin/filebrowser users add "$${TUGANTRY_FILE_BROWSER_PREVIEW_USER}" "$${TUGANTRY_FILE_BROWSER_PREVIEW_USER}" --database /srv/workspace/.tugantry/filebrowser/filebrowser.db --scope . --lockPassword=true --perm.admin=false --perm.execute=false --perm.create=false --perm.rename=false --perm.modify=false --perm.delete=false --perm.share=false --perm.download=true
+        fi
+        exec /bin/filebrowser --database /srv/workspace/.tugantry/filebrowser/filebrowser.db \
+          --root /srv/workspace/projects/.tugantry-browser \
+          --address 0.0.0.0 --port 8081 --baseURL /api/v1/files \
+          --followExternalSymlinks
+    ports:
+      - "127.0.0.1:${FILE_BROWSER_HOST_PORT:-8081}:8081"
+    environment:
+      TUGANTRY_FILE_BROWSER_USER: ${LOCAL_PRIMARY_RUNTIME_RESOURCE_KEY:-local-developer}
+      TUGANTRY_FILE_BROWSER_PREVIEW_USER: tugantry-preview-reader
+    volumes:
+      - pi-workspace:/srv/workspace
+    depends_on:
+      pi-runtime:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/api/v1/files/health"]
+      interval: 15s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  pi-workspace:

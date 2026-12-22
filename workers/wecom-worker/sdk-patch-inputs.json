@@ -1,0 +1,12 @@
+{
+  "version": "1.0.7",
+  "files": {
+    "dist/index.cjs.js": "c29c2097c29d3ad2b535d27c83f1ea93881f70cc8d6de180504e31762aec1919",
+    "dist/index.esm.js": "ff58d154eb18d98a98c7d2428a1ccfb20f25489e4e6a7ef21729b168bf0b450d",
+    "dist/index.d.ts": "cc8330b1424dfa8d6575bc99d3ae9de6e6217a29dc67a1230c12bddc361e9cf9",
+    "dist/client.d.ts": "fd7931b86af458bf04fdf5a08dc9b91f891dd3bb17369cb258cb648a2706231a",
+    "dist/ws.d.ts": "ed101c1fbf9bf2f8de73a5f47ebac0824773ecbecd5ad46a41b4cbc9ca541872",
+    "dist/types/api.d.ts": "54c23cba714e16ededb0782d18c41d738dd577b9b8150e64baa0d306e77fe862",
+    "dist/types/index.d.ts": "4b832c251989a5776beaf6b6e464332c1979dcd6f846483249e7b9bf3e86bb8b"
+  }
+}

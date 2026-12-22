@@ -1,0 +1,8 @@
+# Optional CSI VolumeSnapshotClass for cold-PVC archiving with tugantry-storage-controller.
+# Requires VKE snapshot-controller addon (snapshot.storage.k8s.io/v1 CRD).
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: tugantry-ebs-snapshot
+driver: ebs.csi.volcengine.com
+deletionPolicy: Retain

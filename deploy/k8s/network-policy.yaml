@@ -1,0 +1,196 @@
+# Optional baseline Kubernetes NetworkPolicies (requires a NetworkPolicy-capable CNI such as Cilium or Calico).
+# Apply manually after verifying pod labels match your Ingress/APISIX controller namespace:
+#   kubectl apply -f deploy/k8s/network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-postgres
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app: tugantry-postgres
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+        - podSelector:
+            matchLabels:
+              app: tugantry-litellm
+        - podSelector:
+            matchLabels:
+              app: tugantry-keycloak
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tugantry-storage-controller
+      ports:
+        - protocol: TCP
+          port: 5432
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-litellm
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app: tugantry-litellm
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pi-runtime
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: codex-runtime
+      ports:
+        - protocol: TCP
+          port: 4000
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-keycloak
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app: tugantry-keycloak
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-connector-frps
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-connector-frps
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Public/internal clients connect strictly on FRP control port 7000.
+    - ports:
+        - protocol: TCP
+          port: 7000
+    # Tunnel capability ports (24000-24999) are reachable ONLY from tugantry-backend.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 24000
+          endPort: 24999
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-runtime-image-cache
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-runtime-image-cache
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-connector-downloads
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-connector-downloads
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+# ---
+# Optional APISIX Egress Gateway reference policy (uncomment if enforcing egress policies on tugantry-backend
+# or ingress policies inside ingress-apisix; ensure your APISIX gateway pods match app.kubernetes.io/name=apisix
+# and your CNI labels the ingress-apisix namespace with kubernetes.io/metadata.name=ingress-apisix):
+# apiVersion: networking.k8s.io/v1
+# kind: NetworkPolicy
+# metadata:
+#   name: tugantry-backend-egress-apisix
+#   namespace: tugantry
+# spec:
+#   podSelector:
+#     matchLabels:
+#       app: tugantry-backend
+#   policyTypes: [Egress]
+#   egress:
+#     - to:
+#         - namespaceSelector:
+#             matchLabels:
+#               kubernetes.io/metadata.name: ingress-apisix
+#           podSelector:
+#             matchLabels:
+#               app.kubernetes.io/name: apisix
+#       ports:
+#         - protocol: TCP
+#           port: 9080
+#         - protocol: TCP
+#           port: 80

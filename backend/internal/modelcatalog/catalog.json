@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "defaultModel": "deepseek-flash",
+  "models": [
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek Flash",
+      "images": true,
+      "internalSkills": true,
+      "goalEvaluation": true,
+      "defaultEffort": "high",
+      "efforts": [
+        "low",
+        "high",
+        "max"
+      ],
+      "contextWindow": 256000,
+      "maxTokens": 128000,
+      "autoCompactTokenLimit": 220000
+    }
+  ]
+}

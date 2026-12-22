@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TuGantry Connector",
+  "version": "0.4.4",
+  "identifier": "org.tugantry.connector",
+  "build": {
+    "beforeDevCommand": "npm run dev:web",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build:renderer",
+    "frontendDist": "../dist/renderer"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "TuGantry Connector",
+        "width": 900,
+        "height": 680,
+        "minWidth": 760,
+        "minHeight": 590,
+        "backgroundColor": "#f5f7f3",
+        "visible": false,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; font-src 'self'",
+      "devCsp": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src http://127.0.0.1:1420 ws://127.0.0.1:1420; font-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "dmg"
+    ],
+    "category": "Productivity",
+    "copyright": "TuGantry Contributors",
+    "externalBin": [
+      "binaries/frpc",
+      "binaries/agent-browser"
+    ],
+    "resources": {
+      "../resources/frp.LICENSE": "licenses/frp.LICENSE",
+      "../resources/agent-browser.LICENSE": "licenses/agent-browser.LICENSE",
+      "../resources/agent-browser.NOTICE": "licenses/agent-browser.NOTICE",
+      "../vendor/agent-browser/source-info.json": "licenses/agent-browser-source-info.json"
+    },
+    "icon": [
+      "icons/icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true
+    }
+  }
+}

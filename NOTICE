@@ -1,0 +1,50 @@
+TuGantry
+Copyright (c) Tuniu Corporation.
+
+This product integrates and builds upon open-source components and
+optional upstream worker integrations, including:
+
+1. Pi Agent Runtime (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`)
+   and runtime ecosystem packages listed in `runtime/package-lock.json`.
+
+2. Go Backend Ecosystem (`go.mod` / `go.sum`), including `modernc.org/sqlite`,
+   `github.com/jackc/pgx/v5`, `github.com/aws/aws-sdk-go-v2`,
+   `github.com/coreos/go-oidc/v3`, `k8s.io/client-go`, and optional channel
+   SDKs (`github.com/open-dingtalk/dingtalk-stream-sdk-go`, etc.).
+
+3. Frontend UI (`frontend/package.json`), including Next.js, React, ECharts,
+   KaTeX, Mermaid, DOMPurify, react-markdown, unified/remark/rehype.
+
+4. Optional Second Agent Engine & Worker Integrations (enabled separately):
+   - OpenAI Codex CLI (`@openai/codex`, Apache-2.0) when running with the
+     optional `codex` runtime profile / engine build argument (`RUNTIME_ENGINE=codex`)
+   - Flint Chart (`flint-chart`, `flint-chart-mcp`, MIT) and Apache ECharts
+     inside `workers/chart-worker/`
+   - Microsoft MarkItDown (`markitdown`, MIT) inside `workers/markitdown-worker/`
+   - `frp` (`frps` / `frpc` v0.71.0, `https://github.com/fatedier/frp`, Apache-2.0)
+     used in `backend/` and `connector/` (`connector/resources/frp.LICENSE`;
+     `frpc` binary fetched at desktop build/staging time)
+   - `agent-browser` (`0.34.0`, `https://github.com/vercel-labs/agent-browser`,
+     Apache-2.0, with TuGantry notices described in
+     `connector/resources/agent-browser.NOTICE`) used in `connector/`
+
+5. Container Runtime Tooling, Fonts & Document Conversion Dependencies:
+   - Python Office & document processing packages pinned in
+     `runtime/office-python/requirements.lock` and
+     `runtime/markitdown/requirements.lock` (including `python-docx`,
+     `openpyxl`, `python-pptx`, `xlsxwriter`, `lxml`, `pillow`, `markitdown`,
+     `pdfplumber`, `pdfminer-six`, `pypdfium2`, `mammoth`).
+   - Open-source fonts in `runtime/`: Google Noto CJK (`fonts-noto-cjk`, SIL OFL 1.1),
+     WenQuanYi Zen Hei (`fonts-wqy-zenhei`), Liberation (`fonts-liberation`).
+   - Open-source fonts in `browser/` (isolated headless browser worker):
+     WenQuanYi Micro Hei (`fonts-wqy-microhei`, licensed under Apache License 2.0 /
+     GPL-3.0-or-later with Font Exception; selected under Apache License 2.0 by
+     this project) unpacked into standalone Regular/Bold TrueType faces via
+     `browser/prepare-oss-fonts.mjs`, together with DejaVu (`fonts-dejavu-core`),
+     installed at container image build time from public OS repositories; no binary
+     or proprietary font files are checked into this repository.
+   - Standalone LibreOffice CLI (`libreoffice-writer`, `libreoffice-impress`,
+     `libreoffice-draw`, MPL-2.0) and standalone `poppler-utils` CLI utilities
+     (`pdftoppm` / `pdftotext` / `pdfinfo` / `pdffonts`, GPL-2.0; executed strictly
+     as separate OS CLI subprocesses rather than statically or dynamically linked
+     libraries) in runtime/browser images.

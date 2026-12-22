@@ -1,0 +1,4 @@
+interface:
+  display_name: "管理任务钉钉入口"
+  short_description: "安全绑定本人机器人单聊，或管理共享任务钉钉群"
+  default_prompt: "Use $bind-dingtalk-group to bind or unbind the current shared task, sync group-member access, and keep the TuGantry robot in sync."

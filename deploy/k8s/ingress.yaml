@@ -1,0 +1,36 @@
+# Standard Kubernetes Ingress targeting Apache APISIX by default.
+# For SSE streaming (disable proxy buffering) and 3600s timeouts on APISIX:
+#   - Enable APISIX `proxy-buffering` (`disable_proxy_buffering: true`) in GatewayProxy or PluginConfig
+#   - Apply deploy/k8s/apisix-policy.yaml (`BackendTrafficPolicy` targeting tugantry-backend)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tugantry
+  namespace: tugantry
+spec:
+  ingressClassName: apisix
+  rules:
+    - host: tugantry.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: tugantry-backend
+                port:
+                  number: 8080
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: tugantry-keycloak
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: tugantry-frontend
+                port:
+                  number: 3000

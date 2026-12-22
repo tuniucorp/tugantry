@@ -1,0 +1,198 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tugantry-litellm-config
+  namespace: tugantry
+data:
+  config.yaml: |
+    model_list:
+      - model_name: deepseek-flash
+        litellm_params:
+          model: os.environ/LITELLM_UPSTREAM_MODEL
+          api_base: os.environ/LITELLM_UPSTREAM_BASE_URL
+          api_key: os.environ/LITELLM_UPSTREAM_API_KEY
+
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      store_model_in_db: false
+      disable_spend_logs: false
+
+    litellm_settings:
+      drop_params: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-litellm
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-litellm
+  template:
+    metadata:
+      labels:
+        app: tugantry-litellm
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-db
+          image: ghcr.io/berriai/litellm:v1.114.2
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              python3 - <<'PY'
+              import os, time, urllib.parse, psycopg
+              from psycopg import sql
+
+              raw = os.environ["DATABASE_URL"]
+              parsed = urllib.parse.urlsplit(raw)
+              params = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+              schema_vals = params.pop("schema", [])
+              schema = (schema_vals[0] if schema_vals else "litellm").strip() or "litellm"
+              clean_query = urllib.parse.urlencode(params, doseq=True)
+              conn_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, clean_query, ""))
+
+              for attempt in range(45):
+                  try:
+                      with psycopg.connect(conn_url, autocommit=True, connect_timeout=3) as conn:
+                          with conn.cursor() as cur:
+                              cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+                      break
+                  except Exception:
+                      if attempt == 44:
+                          raise
+                      time.sleep(2)
+              PY
+              exec /app/docker-entrypoint.sh migrations
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: database-url
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: litellm
+          image: ghcr.io/berriai/litellm:v1.114.2
+          args:
+            - proxy
+            - --config
+            - /etc/litellm/config.yaml
+            - --port
+            - "4000"
+            - --host
+            - 0.0.0.0
+          ports:
+            - containerPort: 4000
+              name: http
+          env:
+            - name: HOME
+              value: /tmp
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /tmp/prom
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: database-url
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: master-key
+            - name: LITELLM_UPSTREAM_MODEL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: upstream-model
+            - name: LITELLM_UPSTREAM_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: upstream-base-url
+            - name: LITELLM_UPSTREAM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: upstream-api-key
+          startupProbe:
+            httpGet:
+              path: /health/liveliness
+              port: 4000
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health/readiness
+              port: 4000
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/litellm
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: tugantry-litellm-config
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-litellm
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-litellm
+  ports:
+    - port: 4000
+      targetPort: 4000
+      name: http

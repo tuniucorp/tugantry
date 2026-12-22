@@ -1,0 +1,150 @@
+# Optional Kubernetes manifest for the Local Computer Connector FRP relay.
+# Before applying:
+# 1. Create TLS Secret `tugantry-connector-frp-tls` (tls.crt / tls.key) matching the SAN of CONNECTOR_FRP_TLS_SERVER_NAME.
+# 2. Create `tugantry-connector-secrets` with `frp-plugin-token` matching the FRP Plugin Token configured in Settings -> Skills -> Local Computer (or CONNECTOR_FRP_PLUGIN_TOKEN).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tugantry-connector-frps
+  namespace: tugantry
+data:
+  frps.toml: |
+    bindAddr = "0.0.0.0"
+    bindPort = 7000
+    proxyBindAddr = "0.0.0.0"
+    detailedErrorsToClient = false
+    allowPorts = [{ start = 24000, end = 24999 }]
+
+    transport.tls.force = true
+    transport.tls.certFile = "/etc/connector-tls/tls.crt"
+    transport.tls.keyFile = "/etc/connector-tls/tls.key"
+
+    [[httpPlugins]]
+    name = "tugantry-connector-auth"
+    addr = "127.0.0.1:9000"
+    path = "/handler"
+    ops = ["Login", "NewProxy"]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tugantry-connector-frps
+  namespace: tugantry
+spec:
+  serviceName: tugantry-connector-frps
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-connector-frps
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tugantry-connector-frps
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frps
+          image: ghcr.io/tugantry/tugantry-backend:latest
+          command: ["/frps"]
+          args: ["-c", "/etc/frps/frps.toml"]
+          ports:
+            - name: control
+              containerPort: 7000
+          readinessProbe:
+            tcpSocket:
+              port: control
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: control
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/frps
+              readOnly: true
+            - name: tls
+              mountPath: /etc/connector-tls
+              readOnly: true
+        - name: auth-plugin
+          image: ghcr.io/tugantry/tugantry-backend:latest
+          command: ["/connector-frp-plugin"]
+          env:
+            - name: LISTEN_ADDR
+              value: "127.0.0.1:9000"
+            - name: CONNECTOR_BACKEND_PLUGIN_URL
+              value: "http://tugantry-backend:8080/internal/v1/connectors/frp/auth"
+            - name: CONNECTOR_FRP_PLUGIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-connector-secrets
+                  key: frp-plugin-token
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        - name: config
+          configMap:
+            name: tugantry-connector-frps
+        - name: tls
+          secret:
+            secretName: tugantry-connector-frp-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-connector-frps
+  namespace: tugantry
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app.kubernetes.io/name: tugantry-connector-frps
+  ports:
+    - name: control
+      port: 7000
+      targetPort: control
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-connector-frps-control
+  namespace: tugantry
+spec:
+  type: NodePort
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: tugantry-connector-frps
+  ports:
+    - name: control
+      port: 7000
+      targetPort: control
+      nodePort: 30700

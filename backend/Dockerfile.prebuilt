@@ -1,0 +1,9 @@
+# Binaries verified before packaging.
+ARG DISTROLESS_IMAGE=gcr.io/distroless/static:nonroot
+FROM ${DISTROLESS_IMAGE}
+COPY .backend-bin/tugantry /tugantry
+COPY .backend-bin/dingtalk-worker /dingtalk-worker
+COPY .backend-bin/storage-controller /storage-controller
+COPY .backend-bin/migrate-control-db /migrate-control-db
+EXPOSE 8080
+ENTRYPOINT ["/tugantry"]

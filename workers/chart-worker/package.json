@@ -1,0 +1,13 @@
+{
+  "name": "tugantry-chart-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "flint-chart": "1.2.2",
+    "flint-chart-mcp": "1.2.2"
+  }
+}

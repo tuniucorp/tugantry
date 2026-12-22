@@ -1,0 +1,14 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: tugantry-essd-retain
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: diskplugin.csi.alibabacloud.com
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: cloud_essd
+  performanceLevel: PL0
+  fsType: ext4

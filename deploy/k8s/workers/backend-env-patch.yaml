@@ -1,0 +1,71 @@
+# Strategic-merge patch to wire all optional Worker URLs and shared bridge tokens into tugantry-backend.
+# Applied automatically by deploy/volcengine/vke/ and deploy/tencentcloud/tke/ when enable_workers = true.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: MARKITDOWN_WORKER_URL
+              value: http://tugantry-markitdown-worker:8794
+            - name: MARKITDOWN_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: CHART_WORKER_URL
+              value: http://tugantry-chart-worker:8802
+            - name: CHART_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: MEDIA_WORKER_URL
+              value: http://tugantry-media-worker:8793
+            - name: MEDIA_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: OCR_ADAPTER_URL
+              value: http://tugantry-ocr-adapter:8792
+            - name: OCR_ADAPTER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: QICHACHA_WORKER_URL
+              value: http://tugantry-qichacha-worker:8805
+            - name: QICHACHA_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: GCX_WORKER_URL
+              value: http://tugantry-gcx-worker:8797
+            - name: GCX_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: VIDEO_INDEX_WORKER_URL
+              value: http://tugantry-video-index-worker:8799
+            - name: VIDEO_INDEX_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: XIAOHONGSHU_WORKER_URL
+              value: http://tugantry-xiaohongshu-worker:8795
+            - name: XIAOHONGSHU_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token

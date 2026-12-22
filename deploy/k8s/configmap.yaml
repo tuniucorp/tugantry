@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tugantry-config
+  namespace: tugantry
+data:
+  APP_ENV: "production"
+  APP_BRAND_NAME: "TuGantry"
+  LISTEN_ADDR: ":8080"
+  PUBLIC_URL: "https://tugantry.example.com"
+  FRONTEND_URL: "https://tugantry.example.com"
+  AUTH_MODE: "oidc"
+  OIDC_ISSUER: "https://tugantry.example.com/auth/realms/tugantry"
+  OIDC_CLIENT_ID: "tugantry"
+  OIDC_REDIRECT_URL: "https://tugantry.example.com/api/v1/auth/callback"
+  OIDC_REQUIRED_ROLE: "tugantry-user"
+  OIDC_ADMIN_ROLE: "tugantry-admin"
+  COOKIE_SECURE: "true"
+  RUNTIME_MODE: "kubernetes"
+  KUBERNETES_NAMESPACE: "tugantry"
+  BACKEND_SERVICE_NAME: "tugantry-backend"
+  # Leave blank to use the cluster default StorageClass, or set a ReadWriteOnce CSI StorageClass:
+  RUNTIME_STORAGE_CLASS: ""
+  RUNTIME_STORAGE_LIFECYCLE_ENABLED: "false"
+  RUNTIME_RESOURCE_PROFILE: "standard"
+  ATTACHMENT_POLICY_VERSION: "4"
+  LLM_PROVIDER: "litellm"
+  LLM_BASE_URL: "http://tugantry-litellm:4000/v1"
+  LLM_MODEL: "deepseek-flash"
+  LITELLM_MODELS: "deepseek-flash"
+  LITELLM_USER_PREFIX: "tugantry"
+  ALLOW_PRIVATE_LLM_ENDPOINTS: "true"
+  # External HTTP integrations (Zhihu, MiniMax, Hunyuan 3D, Tencent Web Search, Volcengine Ark) default to HTTPS upstream URLs.
+  # Set ALLOW_PRIVATE_INTEGRATION_ENDPOINTS="true" and override *_BASE_URL when routing through an in-cluster APISIX egress gateway (see apisix-egress.example.yaml):
+  ALLOW_PRIVATE_INTEGRATION_ENDPOINTS: "false"
+  ZHIHU_BASE_URL: "https://developer.zhihu.com"
+  MINIMAX_BASE_URL: "https://api.minimaxi.com"
+  HUNYUAN_3D_BASE_URL: "https://api.ai3d.cloud.tencent.com"
+  TENCENT_WEB_SEARCH_BASE_URL: "https://api.wsa.cloud.tencent.com"
+  VIDEO_ARK_BASE_URL: "https://ark.cn-beijing.volces.com/api/v3"
+  # Relax SSL verification only for the bundled cluster-internal postgres.yaml.
+  # Set PG_RELAX_SSL="false" and use sslmode=verify-full for external TLS HA PostgreSQL:
+  PG_RELAX_SSL: "true"
+  # Point these at your Harbor / private registry if hosting custom images:
+  PI_RUNTIME_IMAGE: "ghcr.io/tugantry/tugantry-runtime-pi:latest"
+  CODEX_RUNTIME_IMAGE: "ghcr.io/tugantry/tugantry-runtime-codex:latest"
+  FILE_BROWSER_IMAGE: "filebrowser/filebrowser:v2.63.18"
+  BROWSER_IMAGE: "ghcr.io/tugantry/tugantry-browser:latest"

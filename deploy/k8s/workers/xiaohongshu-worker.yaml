@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-xiaohongshu-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-xiaohongshu-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-xiaohongshu-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-xiaohongshu-worker:latest
+          workingDir: /tmp
+          ports:
+            - containerPort: 8795
+              name: http
+          env:
+            - name: PORT
+              value: "8795"
+            - name: HOME
+              value: /tmp
+            - name: XDG_CACHE_HOME
+              value: /tmp/.cache
+            - name: TMPDIR
+              value: /tmp
+            - name: XIAOHONGSHU_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8795
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8795
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-xiaohongshu-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-xiaohongshu-worker
+  ports:
+    - port: 8795
+      targetPort: 8795
+      name: http

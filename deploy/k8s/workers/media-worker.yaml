@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-media-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-media-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-media-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-media-worker:latest
+          ports:
+            - containerPort: 8793
+              name: http
+          env:
+            - name: PORT
+              value: "8793"
+            - name: HOME
+              value: /tmp
+            - name: MEDIA_MAX_CONCURRENT
+              value: "2"
+            - name: MEDIA_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8793
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8793
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-media-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-media-worker
+  ports:
+    - port: 8793
+      targetPort: 8793
+      name: http

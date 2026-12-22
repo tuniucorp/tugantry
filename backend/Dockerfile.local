@@ -1,0 +1,14 @@
+FROM golang:1.26-bookworm AS build
+WORKDIR /src
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=$GOPROXY
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+RUN go test ./... \
+ && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /out/tugantry ./cmd/tugantry
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/tugantry /tugantry
+EXPOSE 8080
+ENTRYPOINT ["/tugantry"]

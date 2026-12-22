@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+test("page supports builtin setup/login, OIDC direct login without dev persona, and hides user-management UI", async () => {
+  const source = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(source, /\/api\/v1\/auth\/mode/);
+  assert.match(source, /\/api\/v1\/auth\/setup/);
+  assert.match(source, /\/api\/v1\/auth\/login/);
+  assert.match(source, /authMode === "dev" \? `\/api\/v1\/auth\/login\?as=\$\{localDevUser\}` : "\/api\/v1\/auth\/login"/);
+  assert.doesNotMatch(source, /\/api\/v1\/auth\/password/);
+  assert.doesNotMatch(source, /\/api\/v1\/admin\/users/);
+  assert.doesNotMatch(source, /成员账号管理/);
+  assert.doesNotMatch(source, /修改登录密码/);
+  assert.match(source, /\/api\/v1\/models\/catalog/);
+  assert.match(source, /id="platform-model"/);
+  assert.match(source, /activeAuthMode === "builtin"/);
+  assert.match(source, /\/api\/v1\/settings\/llm/);
+  assert.match(source, /id="onboarding-llm-api-key"/);
+  assert.match(source, /llm-settings-card/);
+  assert.match(source, /useState\("deepseek-flash"\)/);
+  assert.match(source, /role="listbox"/);
+  assert.doesNotMatch(source, /value:\s*"anthropic"/);
+  assert.doesNotMatch(source, /Anthropic Claude/);
+  assert.doesNotMatch(source, /Codex 模型来源/);
+  assert.doesNotMatch(source, /我的 OpenAI Coding Plan/);
+  assert.doesNotMatch(source, /个人 Coding Plan/);
+  const css = await readFile(new URL("./globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.llm-provider-trigger/);
+  assert.match(css, /\.llm-settings-card[\s\S]*max-width:\s*none/);
+  assert.match(css, /\.llm-settings-grid[^}]*1\.9fr/);
+});

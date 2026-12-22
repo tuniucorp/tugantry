@@ -1,0 +1,102 @@
+# DaemonSet pre-warming multi-tenant Runtime and Browser images on every Linux worker node.
+# Keeps first-login employee workspace startup fast without synchronous multi-GB image pulls.
+# Remove from kustomization.yaml (or set enable_runtime_image_cache = false in TKE/VKE) to disable.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tugantry-runtime-image-cache
+  namespace: tugantry
+automountServiceAccountToken: false
+# Uncomment when pulling images from a private Harbor / OCI registry:
+# imagePullSecrets:
+#   - name: harbor-pull-secret
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tugantry-runtime-image-cache
+  namespace: tugantry
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-runtime-image-cache
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 100%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tugantry-runtime-image-cache
+    spec:
+      serviceAccountName: tugantry-runtime-image-cache
+      automountServiceAccountToken: false
+      # Uncomment when pulling images from a private Harbor / OCI registry:
+      # imagePullSecrets:
+      #   - name: harbor-pull-secret
+      nodeSelector:
+        kubernetes.io/os: linux
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cache-pi-runtime
+          image: ghcr.io/tugantry/tugantry-runtime-pi:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 25m
+              memory: 32Mi
+        - name: cache-codex-runtime
+          image: ghcr.io/tugantry/tugantry-runtime-codex:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 25m
+              memory: 32Mi
+        - name: cache-browser
+          image: ghcr.io/tugantry/tugantry-browser:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 25m
+              memory: 32Mi

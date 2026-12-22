@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tugantry
+resources:
+  - markitdown-worker.yaml
+  - chart-worker.yaml
+  - media-worker.yaml
+  - ocr-adapter.yaml
+  - qichacha-worker.yaml
+  - gcx-worker.yaml
+  - video-index-worker.yaml
+  - xiaohongshu-worker.yaml

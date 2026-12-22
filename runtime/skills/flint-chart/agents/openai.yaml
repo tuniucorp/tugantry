@@ -1,0 +1,7 @@
+interface:
+  display_name: "Flint Chart 图表"
+  short_description: "使用 37 类审核模板生成交互式图表、PNG 快照和可编辑 SVG"
+  brand_color: "#2563EB"
+  default_prompt: "使用 $flint-chart 选择合适的图表类型，把这份数据制作成交互式图表并解释关键口径。"
+policy:
+  allow_implicit_invocation: true

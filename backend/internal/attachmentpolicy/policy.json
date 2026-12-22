@@ -1,0 +1,10 @@
+{
+  "releaseVersion": 4,
+  "versions": [
+    {"version": 1, "maxCount": 4, "documentBytes": 15728640, "imageBytes": 15728640, "totalBytes": 62914560, "imageTotalBytes": 62914560, "imagePixels": 16000000, "imageDimension": 16384, "uploadConcurrency": 2},
+    {"version": 2, "maxCount": 20, "documentBytes": 52428800, "imageBytes": 15728640, "totalBytes": 209715200, "imageTotalBytes": 62914560, "imagePixels": 16000000, "imageDimension": 16384, "uploadConcurrency": 2},
+    {"version": 3, "maxCount": 10, "documentBytes": 31457280, "imageBytes": 15728640, "totalBytes": 314572800, "imageTotalBytes": 157286400, "imagePixels": 16000000, "imageDimension": 16384, "uploadConcurrency": 2},
+    {"version": 4, "maxCount": 10, "documentBytes": 52428800, "imageBytes": 15728640, "totalBytes": 524288000, "imageTotalBytes": 157286400, "imagePixels": 16000000, "imageDimension": 16384, "uploadConcurrency": 2}
+  ],
+  "extensions": [".png", ".jpg", ".jpeg", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".csv", ".json", ".zip"]
+}

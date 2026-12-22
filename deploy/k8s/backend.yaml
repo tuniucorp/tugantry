@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-backend
+  template:
+    metadata:
+      labels:
+        app: tugantry-backend
+    spec:
+      serviceAccountName: tugantry-backend
+      automountServiceAccountToken: true
+      # Uncomment when pulling images from a private Harbor / OCI registry:
+      # imagePullSecrets:
+      #   - name: harbor-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: ghcr.io/tugantry/tugantry-backend:latest
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: tugantry-config
+            - configMapRef:
+                name: tugantry-brand
+                optional: true
+          env:
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: session-secret
+            - name: RUNTIME_BRIDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: admin-password
+                  optional: true
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-oidc-secrets
+                  key: client-secret
+                  optional: true
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: database-url
+            - name: LITELLM_ADMIN_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: master-key
+                  optional: true
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-model-secrets
+                  key: api-key
+            - name: LITELLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-model-secrets
+                  key: litellm-api-key
+                  optional: true
+            - name: DEEPSEEK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-model-secrets
+                  key: deepseek-api-key
+                  optional: true
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-model-secrets
+                  key: anthropic-api-key
+                  optional: true
+            - name: APISIX_EGRESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-egress-secrets
+                  key: key
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: plugins-config
+              mountPath: /etc/tugantry/plugins
+              readOnly: true
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: plugins-config
+          configMap:
+            name: tugantry-plugins
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http

@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-video-index-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-video-index-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-video-index-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-video-index-worker:latest
+          ports:
+            - containerPort: 8799
+              name: http
+          env:
+            - name: PORT
+              value: "8799"
+            - name: HOME
+              value: /tmp
+            - name: VIDEO_ASR_URL
+              value: http://tugantry-backend:8080/internal/v1/video/asr
+            - name: VIDEO_INDEX_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+            - name: ALLOW_PRIVATE_INTEGRATION_ENDPOINTS
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-config
+                  key: ALLOW_PRIVATE_INTEGRATION_ENDPOINTS
+                  optional: true
+            - name: VIDEO_ARK_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-config
+                  key: VIDEO_ARK_BASE_URL
+                  optional: true
+            - name: APISIX_EGRESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-egress-secrets
+                  key: key
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8799
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8799
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-video-index-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-video-index-worker
+  ports:
+    - port: 8799
+      targetPort: 8799
+      name: http

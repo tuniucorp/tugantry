@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-chart-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-chart-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-chart-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-chart-worker:latest
+          ports:
+            - containerPort: 8802
+              name: http
+          env:
+            - name: PORT
+              value: "8802"
+            - name: HOME
+              value: /tmp
+            - name: CHART_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8802
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8802
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-chart-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-chart-worker
+  ports:
+    - port: 8802
+      targetPort: 8802
+      name: http

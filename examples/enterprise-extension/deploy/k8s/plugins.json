@@ -1,0 +1,65 @@
+[
+  {
+    "id": "acme-ticket",
+    "name": "Acme Ticket",
+    "cli": "ticket",
+    "version": "1.0.0",
+    "description": "Query and create internal engineering tickets via an isolated HTTP ToolWorker with Web UI authorization and cross-turn confirmation.",
+    "availability": "All supported models",
+    "internalOnly": false,
+    "workerUrl": "http://acme-ticket-worker:8899",
+    "workerTokenEnv": "ACME_TICKET_WORKER_TOKEN",
+    "timeoutSeconds": 30,
+    "maxArgv": 32,
+    "maxArgBytes": 16384,
+    "allowedSubcommands": [
+      "list",
+      "get",
+      "create"
+    ],
+    "confirmSubcommands": [
+      "create"
+    ],
+    "confirmation": {
+      "serviceLabel": "Acme Ticket",
+      "actionLabel": "Create Acme Ticket",
+      "summaryTitle": "Confirm creating engineering ticket?"
+    },
+    "auth": {
+      "displayName": "Acme Ticket Workspace",
+      "eyebrow": "ENTERPRISE EXTENSION",
+      "summary": "Configure your Acme Ticket API token (supports Platform Default and Personal Override).",
+      "securityNote": "Encrypted at rest with AES-256-GCM on TuGantry Backend and injected server-to-worker only.",
+      "credentialEnv": "ACME_TICKET_DEFAULT_TOKEN",
+      "fields": [
+        {
+          "key": "apiToken",
+          "label": "API Token",
+          "type": "password",
+          "required": true
+        },
+        {
+          "key": "endpoint",
+          "label": "Ticket API Endpoint",
+          "type": "text",
+          "required": false,
+          "placeholder": "https://tickets.acme.example"
+        }
+      ]
+    },
+    "skillMarkdown": "---\nname: acme-ticket\ndescription: Query and create internal AcmeDock engineering tickets through the isolated acme-ticket-worker service. Reads run immediately; write actions require cross-turn confirmation via tugantry-confirm.\n---\n\n# Acme Ticket Helper\n\nUse the controlled `ticket` CLI (`TUGANTRY_PLUGINS` shim) to interact with AcmeDock's internal ticketing system. Never attempt to access worker URLs, API tokens, or Kubernetes secrets directly.\n\n## Subcommands\n\n- `ticket list [--status open|closed]` — List active internal tickets.\n- `ticket get <ticket-id>` — Inspect details of one ticket.\n- `ticket create <title> [--priority p1|p2|p3]` — Submit a new ticket (**requires user confirmation in the next turn**).\n\n## Authorization & Approval Rules\n\n1. If `ticket` returns `plugin_not_authorized`, direct the user to **Skills -> Acme Ticket -> 授权配置** to configure their `apiToken` (or ask an admin to configure the platform default or `ACME_TICKET_DEFAULT_TOKEN`).\n2. `ticket create` is guarded by `confirmSubcommands`: calling it in Turn N returns `pendingConfirmation: true` and a `tugantry-confirm confirm --confirmation-key <key>` command.\n3. Summarize the planned ticket title and priority clearly, wait for explicit user approval in Turn N+1, and only then run `tugantry-confirm`."
+  },
+  {
+    "id": "acme-release-checklist",
+    "kind": "skill",
+    "name": "Acme Release Checklist",
+    "cli": "acme-release-checklist",
+    "version": "1.0.0",
+    "description": "Instruction-only rollout checklist and guidelines (demonstrates zero-worker multi-file skillFiles bundling).",
+    "availability": "All supported models",
+    "skillMarkdown": "---\nname: acme-release-checklist\ndescription: Internal release readiness standards and pre-deploy checklist (instruction-only Skill with references/ bundle, zero worker required).\n---\n\n# Acme Release Readiness Checklist\n\nThis is an instruction-only Skill (`\"kind\": \"skill\"` in `deploy/plugins.json`). TuGantry inlines this file together with `references/rollout-rules.md` into the Runtime without creating a CLI shim or needing an HTTP worker.\n\nBefore approving any production rollout, read `references/rollout-rules.md` in this Skill directory and verify:\n\n1. Change ticket exists and has passed staging smoke checks (`acme-ticket`).\n2. Rollout window avoids Friday afternoons unless marked emergency.\n3. Monitoring owner and rollback command are explicitly stated.",
+    "skillFiles": {
+      "references/rollout-rules.md": "# Acme Production Rollout Rules\n\n- Standard production releases run Tuesday–Thursday between `10:00` and `16:00` local time.\n- Every release summary must include:\n  - Target image tag (`vX.Y.Z` or immutable commit SHA — avoid `:latest` for production rollbacks).\n  - Pre-flight check result (`make test`, `kubectl kustomize` diff).\n  - On-call owner and rollback target revision (`kubectl rollout undo`).\n- Never paste API keys, database URLs, or Kubernetes Secret values into release tickets.\n"
+    }
+  }
+]

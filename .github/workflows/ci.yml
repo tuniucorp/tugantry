@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Repository Tests & Invariants
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install frontend and runtime dependencies
+        run: |
+          cd frontend && npm ci --no-audit --no-fund
+          cd ../runtime && npm ci --no-audit --no-fund
+
+      - name: Run test suite and invariant checks
+        run: make test
+
+      - name: Build frontend and verify static bundle hygiene
+        run: |
+          cd frontend && NEXT_TELEMETRY_DISABLED=1 npm run build
+          cd .. && python3 scripts/verify-oss-bundle.py --dir frontend/.next/static
+
+  deploy-checks:
+    name: Compose, Kustomize & OpenTofu Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+
+      - uses: azure/setup-kubectl@v4
+
+      - name: Validate Docker Compose files
+        run: |
+          LOCAL_QICHACHA_API_KEY_FILE=/dev/null LOCAL_BRIDGE_TOKEN=local-development-bridge-token-only docker compose -f docker-compose.pi.yml config -q
+          LOCAL_ALICE_RESOURCE_KEY=alice LOCAL_BOB_RESOURCE_KEY=bob LOCAL_QICHACHA_API_KEY_FILE=/dev/null LOCAL_BRIDGE_TOKEN=local-development-bridge-token-only docker compose -f docker-compose.share.yml config -q
+
+      - name: Validate Kubernetes Kustomize manifests
+        run: |
+          kubectl kustomize deploy/k8s/ >/dev/null
+          kubectl kustomize deploy/k8s/workers/ >/dev/null
+          kubectl kustomize examples/enterprise-extension/deploy/k8s/ >/dev/null
+          kubectl kustomize deploy/volcengine/vke/k8s/ >/dev/null
+          kubectl kustomize deploy/alicloud/ack/k8s/ >/dev/null
+          kubectl kustomize deploy/tencentcloud/tke/k8s/ >/dev/null
+
+      - name: Validate shared shell scripts, OpenTofu module, and cloud stacks
+        run: |
+          bash -n deploy/lib/k8s-deploy-common.sh deploy/k8s/integrations/harbor/build-and-push.sh
+          for dir in deploy/modules/k8s-stack deploy/volcengine/vke deploy/alicloud/ack deploy/tencentcloud/tke; do
+            if [ -f "$dir/deploy.sh" ]; then bash -n "$dir/deploy.sh"; fi
+            tofu -chdir="$dir" fmt -check -recursive
+            tofu -chdir="$dir" init -backend=false
+            tofu -chdir="$dir" validate
+          done

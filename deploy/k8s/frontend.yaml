@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-frontend
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-frontend
+  template:
+    metadata:
+      labels:
+        app: tugantry-frontend
+    spec:
+      automountServiceAccountToken: false
+      # Uncomment when pulling images from a private Harbor / OCI registry:
+      # imagePullSecrets:
+      #   - name: harbor-pull-secret
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: ghcr.io/tugantry/tugantry-frontend:latest
+          ports:
+            - containerPort: 3000
+              name: http
+          envFrom:
+            - configMapRef:
+                name: tugantry-brand
+                optional: true
+          env:
+            - name: BACKEND_URL
+              value: "http://tugantry-backend:8080"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: brand-assets
+              mountPath: /app/public/custom
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: brand-assets
+          configMap:
+            name: tugantry-brand-assets
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-frontend
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-frontend
+  ports:
+    - port: 3000
+      targetPort: 3000
+      name: http

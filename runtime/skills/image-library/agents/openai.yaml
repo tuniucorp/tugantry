@@ -1,0 +1,4 @@
+interface:
+  display_name: "语义图片库"
+  short_description: "导入并按画面、OCR 和语义检索私有图片"
+  default_prompt: "使用 image-library 查询或导入用户明确指定的私有图片。"

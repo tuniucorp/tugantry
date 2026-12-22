@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-markitdown-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-markitdown-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-markitdown-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-markitdown-worker:latest
+          ports:
+            - containerPort: 8794
+              name: http
+          env:
+            - name: PORT
+              value: "8794"
+            - name: HOME
+              value: /tmp
+            - name: MARKITDOWN_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: bridge-token
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8794
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8794
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-markitdown-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-markitdown-worker
+  ports:
+    - port: 8794
+      targetPort: 8794
+      name: http

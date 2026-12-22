@@ -1,0 +1,14 @@
+{
+  "name": "tugantry-wecom-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node apply-sdk-patch.mjs",
+    "test": "node apply-sdk-patch.mjs && node --test *.test.mjs"
+  },
+  "dependencies": {
+    "@wecom/aibot-node-sdk": "1.0.7",
+    "@wecom/cli": "1.1.0"
+  }
+}

@@ -1,0 +1,73 @@
+# Optional CSI VolumeSnapshot storage lifecycle controller for idle per-user PVC archiving/restore.
+# Enable alongside:
+#   RUNTIME_STORAGE_LIFECYCLE_ENABLED="true" in configmap.yaml
+#   RUNTIME_SNAPSHOT_CLASS matching your cluster's VolumeSnapshotClass.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-storage-controller
+  namespace: tugantry
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-storage-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tugantry-storage-controller
+    spec:
+      serviceAccountName: tugantry-storage-controller
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: controller
+          image: ghcr.io/tugantry/tugantry-backend:latest
+          command: ["/storage-controller"]
+          env:
+            - name: KUBERNETES_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-config
+                  key: KUBERNETES_NAMESPACE
+            - name: RUNTIME_STORAGE_LIFECYCLE_ENABLED
+              value: "true"
+            - name: RUNTIME_STORAGE_DELETE_ENABLED
+              value: "false"
+            - name: RUNTIME_STORAGE_RUNTIME_ALLOWLIST
+              value: "*"
+            - name: RUNTIME_SNAPSHOT_CLASS
+              value: csi-snapclass
+            - name: RUNTIME_SNAPSHOT_WINDOW
+              value: "03:00-04:00"
+            - name: RUNTIME_SNAPSHOT_SPREAD
+              value: 50m
+            - name: RUNTIME_STORAGE_MAX_CONCURRENCY
+              value: "8"
+            - name: RUNTIME_STORAGE_SCAN_INTERVAL
+              value: 1m
+            - name: RUNTIME_STORAGE_COLD_AFTER
+              value: 168h
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: database-url
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

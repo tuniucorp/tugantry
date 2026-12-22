@@ -1,0 +1,4 @@
+interface:
+  display_name: "企查查企业数据"
+  short_description: "查询企业工商、风险、经营、知识产权、法律与标讯数据"
+  default_prompt: "Use $qichacha to query reviewed Qichacha enterprise data through the controlled CLI."

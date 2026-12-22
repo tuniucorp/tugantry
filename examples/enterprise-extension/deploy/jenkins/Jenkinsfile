@@ -1,0 +1,59 @@
+// Generic example Jenkins pipeline for building/pushing isolated extension Worker images
+// and deploying a Kustomize extension overlay cleanly onto an existing Kubernetes cluster.
+pipeline {
+  agent {
+    label 'docker'
+  }
+
+  parameters {
+    string(name: 'IMAGE_REGISTRY', defaultValue: 'ghcr.io/your-org', description: 'Target OCI registry prefix')
+    string(name: 'IMAGE_TAG', defaultValue: 'latest', description: 'Image tag for extension worker builds')
+    string(name: 'RUNTIME_BASE_IMAGE', defaultValue: 'ghcr.io/tugantry/tugantry-runtime-pi:latest', description: 'Upstream TuGantry Runtime image for optional overlay')
+    booleanParam(name: 'BUILD_RUNTIME_OVERLAY', defaultValue: false, description: 'Build optional thin runtime overlay image')
+    string(name: 'K8S_NAMESPACE', defaultValue: 'tugantry', description: 'Target Kubernetes namespace')
+  }
+
+  stages {
+    stage('Test & Validate Manifests') {
+      steps {
+        sh 'make -C examples/enterprise-extension test'
+      }
+    }
+
+    stage('Build Worker Image') {
+      steps {
+        sh '''
+          docker build \
+            -t "${IMAGE_REGISTRY}/acme-ticket-worker:${IMAGE_TAG}" \
+            examples/enterprise-extension/workers/acme-ticket-worker
+          docker push "${IMAGE_REGISTRY}/acme-ticket-worker:${IMAGE_TAG}"
+        '''
+      }
+    }
+
+    stage('Build Optional Runtime Overlay') {
+      when {
+        expression { return params.BUILD_RUNTIME_OVERLAY }
+      }
+      steps {
+        sh '''
+          docker build \
+            --build-arg "BASE_IMAGE=${RUNTIME_BASE_IMAGE}" \
+            -f examples/enterprise-extension/runtime-overlay/Dockerfile \
+            -t "${IMAGE_REGISTRY}/acme-runtime-pi:${IMAGE_TAG}" \
+            examples/enterprise-extension
+          docker push "${IMAGE_REGISTRY}/acme-runtime-pi:${IMAGE_TAG}"
+        '''
+      }
+    }
+
+    stage('Apply Kustomize Overlay') {
+      steps {
+        sh '''
+          kubectl kustomize examples/enterprise-extension/deploy/k8s \
+            | kubectl -n "${K8S_NAMESPACE}" apply -f -
+        '''
+      }
+    }
+  }
+}

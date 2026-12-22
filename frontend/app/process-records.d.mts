@@ -1,0 +1,12 @@
+import type { ProcessStep, ToolState } from './process-types';
+export type ProcessMessage = { id: string; role: string; text: string; createdAt?: string; process?: ProcessStep[]; guidance?: boolean; engine?: string; kind?: string };
+export function updateLastAssistant<T extends ProcessMessage>(messages: T[], update: (message: T) => T, createAfterGuidance?: boolean): T[];
+export function startThinking<T extends ProcessMessage>(messages: T[]): T[];
+export function appendThinking<T extends ProcessMessage>(messages: T[], delta: unknown): T[];
+export function endThinking<T extends ProcessMessage>(messages: T[]): T[];
+export function appendAnswer<T extends ProcessMessage>(messages: T[], delta: unknown, id?: string, fragmented?: boolean): T[];
+export function finishProcess<T extends ProcessMessage>(messages: T[], completedAt?: string): T[];
+export function updateTool<T extends ProcessMessage>(messages: T[], value: unknown, state?: ToolState): T[];
+export function appendArtifact<T extends ProcessMessage>(messages: T[], value: unknown): T[];
+export function appendCompaction<T extends ProcessMessage>(messages: T[], value: unknown): T[];
+export function applyProcessEvent<T extends ProcessMessage>(messages: T[], event: { type: string; data?: unknown; id?: string }, fragmented?: boolean): T[];

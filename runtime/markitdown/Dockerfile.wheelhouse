@@ -1,0 +1,33 @@
+FROM mcr.microsoft.com/playwright:v1.62.0-noble AS build
+
+ARG TARGETARCH
+ARG MARKITDOWN_VERSION=0.1.6
+ARG PYPI_INDEX=https://pypi.org/simple/
+ARG UBUNTU_MIRROR_AMD64=http://archive.ubuntu.com/ubuntu/
+
+RUN test "$TARGETARCH" = amd64 \
+ && if [ "$UBUNTU_MIRROR_AMD64" != "http://archive.ubuntu.com/ubuntu/" ]; then sed -i "s|^URIs: .*$|URIs: $UBUNTU_MIRROR_AMD64|" /etc/apt/sources.list.d/ubuntu.sources; fi \
+ && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
+ && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends python3 python3-pip python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && test "$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')" = "3.12"
+
+COPY runtime/markitdown/requirements.lock /src/requirements.lock
+
+RUN mkdir -p /wheelhouse \
+ && for attempt in 1 2 3; do python3 -m pip download --no-cache-dir --timeout 300 --retries 5 --require-hashes --no-deps --only-binary=:all: --index-url "$PYPI_INDEX" --dest /wheelhouse -r /src/requirements.lock && break; test "$attempt" -lt 3 || exit 1; done \
+ && cp /tmp/requirements.txt /wheelhouse/requirements.txt \
+ && cd /wheelhouse \
+ && sha256sum *.whl requirements.txt > SHA256SUMS \
+ && sha256sum -c SHA256SUMS \
+ && python3 -m venv /tmp/verify \
+ && /tmp/verify/bin/pip install --no-cache-dir --no-index --require-hashes --no-deps --find-links=/wheelhouse -r /wheelhouse/requirements.txt \
+ && test "$(/tmp/verify/bin/python -c 'from importlib.metadata import version; print(version("markitdown"))')" = "$MARKITDOWN_VERSION" \
+ && test "$(find /wheelhouse -maxdepth 1 -type f -name '*.whl' | wc -l)" -ge 40 \
+ && rm -rf /tmp/uv /tmp/verify /tmp/requirements.txt
+
+FROM scratch
+ARG MARKITDOWN_VERSION=0.1.6
+LABEL org.opencontainers.image.title="TuGantry MarkItDown wheelhouse" \
+      org.opencontainers.image.version="$MARKITDOWN_VERSION"
+COPY --from=build /wheelhouse/ /wheelhouse/

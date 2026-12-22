@@ -1,0 +1,109 @@
+# Copy to terraform.tfvars (gitignored) and customize for your environment.
+# Volcengine credentials should be passed via environment variables:
+#   export VOLCENGINE_ACCESS_KEY="..."
+#   export VOLCENGINE_SECRET_KEY="..."
+
+region      = "cn-beijing"
+name_prefix = "tugantry-prod"
+
+# Availability & Compute Sizing
+az_count                   = 2
+node_instance_type_ids     = ["ecs.g3i.xlarge"]
+node_desired_replicas      = 2
+node_min_replicas          = 2
+node_max_replicas          = 10
+node_system_volume_size_gb = 100
+ebs_storage_type           = "ESSD_PL0"
+
+# Protection: keep true in production; flip to false only before terraform destroy
+delete_protection_enabled = true
+
+# Storage & Database
+enable_tos_s3             = true
+tos_use_internal_endpoint = true
+enable_storage_lifecycle  = false
+enable_rds_postgresql     = false
+
+# Domain & Ingress (Apache APISIX + Gateway API / Ingress)
+# Optional: route external HTTP integrations via in-cluster APISIX egress with key-auth:
+# enable_apisix_egress     = true
+# Leave public_domain = "" to route directly by APISIX CLB IP; enable_self_signed_https = true
+# auto-generates a local Root CA + IP/DNS SAN TLS secret for quick HTTPS testing without ICP filing.
+public_domain            = "tugantry.example.com"
+# public_scheme          = "https"
+enable_self_signed_https = true
+enable_https_redirect    = true
+
+# SSO / OIDC Authentication
+# Option A (default): OIDC via bundled in-cluster Keycloak (/auth, schema=keycloak in PostgreSQL)
+auth_mode                = "oidc"
+enable_keycloak          = true
+# keycloak_image         = "quay.io/keycloak/keycloak:26.1.4"
+# Option B (existing enterprise SSO): set oidc_issuer below to auto-skip bundled Keycloak
+# oidc_issuer            = "https://sso.example.com/realms/main"
+# oidc_client_id         = "tugantry"
+# oidc_client_secret     = "replace-with-oidc-client-secret"
+# oidc_required_role     = "tugantry-user"
+# oidc_admin_role        = "tugantry-admin"
+# oidc_admin_users       = "alice@example.com,bob"
+# In Mainland China, uncomment if Docker Hub / ghcr.io are slow when installing APISIX via Helm:
+# apisix_docker_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io"
+# apisix_image_tag       = "3.21.0-debian"
+# apisix_ghcr_registry   = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/ghcr.io" # or your CR/Harbor mirror
+# postgres_image         = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/postgres:16-alpine"
+
+# Container Registry: either point to an external Harbor/GHCR OR enable managed Volcengine CR below
+enable_volcengine_cr = false
+# cr_registry_type             = "Micro"   # Micro (~0.08 CNY/hr) or Enterprise (99.9% SLA + P2P)
+# cr_namespace_name            = "tugantry"
+# cr_public_endpoint_enabled   = false     # Set true + ACL CIDRs to push images from outside the VPC
+# cr_public_endpoint_acl_cidrs = ["203.0.113.10/32"]
+
+# Optional runtime brand customization (defaults to TuGantry for open-source deployments):
+# app_brand_name = "TuGantry"
+# app_brand_eyebrow = ""
+# app_brand_tagline = ""
+
+# Overridden automatically when enable_volcengine_cr = true (unless changed from ghcr.io/tugantry)
+image_registry             = "ghcr.io/tugantry"
+image_tag                  = "latest"
+enable_runtime_image_cache = true
+# image_pull_secret_name = "harbor-pull-secret"
+
+# Bundled Local Computer Connector FRP relay (TCP :7000 via APISIX) & in-cluster installer downloads (/downloads/connector):
+enable_connector_frp       = true
+enable_connector_downloads = true
+# Optional external desktop installer URLs (leave blank to serve from tugantry-connector-downloads manifest):
+# connector_mac_arm64_download_url = ""
+# connector_mac_x64_download_url   = ""
+# connector_win_x64_download_url   = ""
+
+# Optional modular sidecar workers (markitdown, chart, media, ocr-adapter, qichacha, gcx, video-index, xiaohongshu)
+# enable_workers = true
+# worker_image_tag = "" # defaults to image_tag
+# enable_video_library = true # requires enable_workers = true, enable_tos_s3 = true, and volc_asr_api_key
+# Pass secrets via TF_VAR_volc_asr_api_key or generated/k8s/secret.yaml
+# Optional external plugin extension overlay (e.g. a sibling enterprise extension repository deploy/k8s/):
+# extension_dir = ""
+# extension_image_registry = ""
+# extension_image_tag = ""
+# cr_additional_repositories = [] # pre-create extra Volcengine CR repos for extension workers when enable_volcengine_cr = true
+
+# Independent LLM Provider (completely decoupled from Volcengine credentials)
+# Bundled in-cluster LiteLLM Proxy (with schema=litellm inside PostgreSQL) is enabled by default for
+# per-user Virtual Keys, usage telemetry, and upstream API key isolation.
+enable_litellm            = true
+litellm_upstream_model    = "deepseek/deepseek-chat"
+litellm_upstream_base_url = "https://api.deepseek.com/v1"
+# Override with a private Volcengine CR mirror if ghcr.io pulls slowly:
+# litellm_image           = "ghcr.io/berriai/litellm:v1.114.2"
+
+# To disable bundled LiteLLM and call DeepSeek or an external LiteLLM gateway directly:
+# enable_litellm              = false
+# llm_provider                = "deepseek" # or "litellm" / "openai-compatible"
+# llm_base_url                = "https://api.deepseek.com/v1"
+# allow_private_llm_endpoints = false
+
+llm_model  = "deepseek-flash"
+llm_models = "deepseek-flash"
+# Pass via TF_VAR_llm_api_key="sk-..." or edit generated/k8s/secret.yaml before applying backend

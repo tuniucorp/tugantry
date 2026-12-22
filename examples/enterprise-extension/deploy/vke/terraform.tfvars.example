@@ -1,0 +1,12 @@
+# Copy to deploy/volcengine/vke/terraform.tfvars (adjust extension_dir if using a sibling repo).
+# Core TuGantry + Volcengine VKE + External Enterprise Extension Overlay:
+
+app_brand_name    = "AcmeDock"
+app_brand_eyebrow = "ACMEDOCK"
+app_assistant_label = "AcmeBot"
+
+# Layer the enterprise Kustomize overlay onto VKE without modifying deploy/k8s/*:
+extension_dir              = "../../examples/enterprise-extension/deploy/k8s"
+# extension_image_registry = "<cr_registry_domain>/tugantry"
+# extension_image_tag      = "latest"
+cr_additional_repositories = ["acme-ticket-worker"]

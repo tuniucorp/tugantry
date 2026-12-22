@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+# Uncomment when pulling images from a private Harbor / OCI registry:
+# imagePullSecrets:
+#   - name: harbor-pull-secret
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tugantry-runtime
+  namespace: tugantry
+automountServiceAccountToken: false
+# imagePullSecrets:
+#   - name: harbor-pull-secret
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tugantry-browser
+  namespace: tugantry
+automountServiceAccountToken: false
+# imagePullSecrets:
+#   - name: harbor-pull-secret
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tugantry-storage-controller
+  namespace: tugantry
+automountServiceAccountToken: true
+# imagePullSecrets:
+#   - name: harbor-pull-secret
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tugantry-runtime-coordinator
+  namespace: tugantry
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tugantry-runtime-coordinator
+  namespace: tugantry
+subjects:
+  - kind: ServiceAccount
+    name: tugantry-backend
+    namespace: tugantry
+roleRef:
+  kind: Role
+  name: tugantry-runtime-coordinator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tugantry-storage-controller
+  namespace: tugantry
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "delete"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tugantry-storage-controller
+  namespace: tugantry
+subjects:
+  - kind: ServiceAccount
+    name: tugantry-storage-controller
+    namespace: tugantry
+roleRef:
+  kind: Role
+  name: tugantry-storage-controller
+  apiGroup: rbac.authorization.k8s.io

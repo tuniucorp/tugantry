@@ -1,0 +1,8 @@
+# Optional CSI VolumeSnapshotClass for Tencent Cloud CBS cold workspace snapshots.
+# Apply when RUNTIME_STORAGE_LIFECYCLE_ENABLED=true and CSI snapshot CRDs + controller are installed.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: tugantry-cbs-snapshot
+driver: com.tencent.cloud.csi.cbs
+deletionPolicy: Retain

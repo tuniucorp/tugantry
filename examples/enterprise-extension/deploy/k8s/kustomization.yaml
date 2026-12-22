@@ -1,0 +1,47 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tugantry
+
+# When copied into a separate private repository alongside upstream tugantry,
+# update the upstream base path to e.g. ../../../tugantry/deploy/k8s (or a pinned Git URL).
+resources:
+  - ../../../../deploy/k8s
+  - workers.yaml
+
+configMapGenerator:
+  # Brand customization for both Backend and Frontend without rebuilding images:
+  - name: tugantry-brand
+    literals:
+      - APP_BRAND_NAME=AcmeDock
+      - APP_BRAND_EYEBROW=ACMEDOCK
+      - APP_BRAND_TAGLINE=Acme Enterprise Agent Workbench
+      - APP_BRAND_LOGO=/custom/logo.svg
+      - APP_ASSISTANT_LABEL=AcmeBot
+    options:
+      disableNameSuffixHash: true
+  # Optional custom logo mounted read-only at /app/public/custom in tugantry-frontend:
+  - name: tugantry-brand-assets
+    files:
+      - logo.svg=brand/logo.svg
+    options:
+      disableNameSuffixHash: true
+  # Declarative plugin manifest (rendered from deploy/plugins.json via scripts/render-plugins-manifest.py):
+  - name: tugantry-plugins
+    files:
+      - plugins.json
+    options:
+      disableNameSuffixHash: true
+
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: tugantry-backend
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/envFrom/-
+        value:
+          secretRef:
+            name: tugantry-acme-secrets
+            optional: true

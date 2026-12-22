@@ -1,0 +1,9 @@
+{
+  "name": "tugantry-browser-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@playwright/cli": "0.1.17"
+  }
+}

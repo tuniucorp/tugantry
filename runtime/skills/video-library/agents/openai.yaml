@@ -1,0 +1,4 @@
+interface:
+  display_name: "语义视频库"
+  short_description: "导入项目视频并检索员工私有语义片段"
+  default_prompt: "使用 $video-library 导入我指定的项目视频，或检索相关片段并引用文件名和准确时间范围。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "NiuFlux 图像与视频"
+  short_description: "通过公司 GPU 生成图片或4–15秒视频，默认5秒720p横屏，在当前聊天交付"
+  default_prompt: "用 $niuflux 按我的描述生成一段视频。"

@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "icon": [
+      "icons/icon.png",
+      "../.build/TuGantryConnector.icns"
+    ]
+  }
+}

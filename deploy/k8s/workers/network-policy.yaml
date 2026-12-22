@@ -1,0 +1,94 @@
+# Optional baseline NetworkPolicies for deploy/k8s/workers/ (requires NetworkPolicy-capable CNI).
+# Apply manually if using NetworkPolicy enforcement:
+#   kubectl apply -f deploy/k8s/workers/network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-offline-workers
+  namespace: tugantry
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - tugantry-markitdown-worker
+          - tugantry-chart-worker
+          - tugantry-media-worker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8794
+        - protocol: TCP
+          port: 8802
+        - protocol: TCP
+          port: 8793
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-external-workers
+  namespace: tugantry
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - tugantry-ocr-adapter
+          - tugantry-qichacha-worker
+          - tugantry-gcx-worker
+          - tugantry-video-index-worker
+          - tugantry-xiaohongshu-worker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8792
+        - protocol: TCP
+          port: 8805
+        - protocol: TCP
+          port: 8797
+        - protocol: TCP
+          port: 8799
+        - protocol: TCP
+          port: 8795
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 443
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+        - podSelector:
+            matchLabels:
+              app: tugantry-litellm
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-apisix
+      ports:
+        - protocol: TCP
+          port: 9080
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 4000

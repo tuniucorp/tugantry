@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mermaid 图示"
+  short_description: "用 Mermaid 在任务回答中生成安全、清晰的结构图"
+  default_prompt: "Use $mermaid-diagrams to explain this relationship with a concise Mermaid diagram."

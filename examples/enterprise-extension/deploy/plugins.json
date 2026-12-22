@@ -1,0 +1,45 @@
+[
+  {
+    "id": "acme-ticket",
+    "name": "Acme Ticket",
+    "cli": "ticket",
+    "version": "1.0.0",
+    "description": "Query and create internal engineering tickets via an isolated HTTP ToolWorker with Web UI authorization and cross-turn confirmation.",
+    "availability": "All supported models",
+    "internalOnly": false,
+    "workerUrl": "http://acme-ticket-worker:8899",
+    "workerTokenEnv": "ACME_TICKET_WORKER_TOKEN",
+    "timeoutSeconds": 30,
+    "maxArgv": 32,
+    "maxArgBytes": 16384,
+    "allowedSubcommands": ["list", "get", "create"],
+    "confirmSubcommands": ["create"],
+    "confirmation": {
+      "serviceLabel": "Acme Ticket",
+      "actionLabel": "Create Acme Ticket",
+      "summaryTitle": "Confirm creating engineering ticket?"
+    },
+    "auth": {
+      "displayName": "Acme Ticket Workspace",
+      "eyebrow": "ENTERPRISE EXTENSION",
+      "summary": "Configure your Acme Ticket API token (supports Platform Default and Personal Override).",
+      "securityNote": "Encrypted at rest with AES-256-GCM on TuGantry Backend and injected server-to-worker only.",
+      "credentialEnv": "ACME_TICKET_DEFAULT_TOKEN",
+      "fields": [
+        { "key": "apiToken", "label": "API Token", "type": "password", "required": true },
+        { "key": "endpoint", "label": "Ticket API Endpoint", "type": "text", "required": false, "placeholder": "https://tickets.acme.example" }
+      ]
+    },
+    "skillDir": "../skills/acme-ticket"
+  },
+  {
+    "id": "acme-release-checklist",
+    "kind": "skill",
+    "name": "Acme Release Checklist",
+    "cli": "acme-release-checklist",
+    "version": "1.0.0",
+    "description": "Instruction-only rollout checklist and guidelines (demonstrates zero-worker multi-file skillFiles bundling).",
+    "availability": "All supported models",
+    "skillDir": "../skills/acme-release-checklist"
+  }
+]

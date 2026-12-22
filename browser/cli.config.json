@@ -1,0 +1,13 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "chromiumSandbox": false
+    }
+  },
+  "outputDir": "/tmp/tugantry-playwright",
+  "outputMode": "stdout",
+  "allowUnrestrictedFileAccess": false,
+  "codegen": "none"
+}

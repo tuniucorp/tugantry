@@ -1,0 +1,32 @@
+FROM node:24-alpine AS deps
+WORKDIR /app
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+ENV NPM_CONFIG_REGISTRY=$NPM_REGISTRY
+COPY frontend/package.json frontend/package-lock.json* ./
+RUN npm ci
+
+FROM node:24-alpine AS build
+WORKDIR /app
+ARG BACKEND_URL=http://backend:8080
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+ARG RELEASE_VERSION=development
+ENV BACKEND_URL=$BACKEND_URL NEXT_TELEMETRY_DISABLED=1 NPM_CONFIG_REGISTRY=$NPM_REGISTRY NEXT_PUBLIC_TUGANTRY_FRONTEND_VERSION=$RELEASE_VERSION
+COPY --from=deps /app/node_modules ./node_modules
+COPY frontend/ .
+COPY backend/internal/attachmentpolicy/policy.json /backend/internal/attachmentpolicy/policy.json
+COPY backend/internal/niuflux/testdata/image-capabilities.json /backend/internal/niuflux/testdata/image-capabilities.json
+COPY runtime/session-history.mjs /runtime/session-history.mjs
+COPY runtime/artifact-event.mjs /runtime/artifact-event.mjs
+RUN npm test && npm run build && npm ls --all
+
+FROM node:24-alpine AS run
+ARG RELEASE_VERSION=development
+ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_TUGANTRY_FRONTEND_VERSION=$RELEASE_VERSION
+WORKDIR /app
+RUN addgroup -g 10001 -S app && adduser -u 10001 -S app -G app
+COPY --from=build --chown=app:app /app/.next/standalone ./
+COPY --from=build --chown=app:app /app/.next/static ./.next/static
+COPY --from=build --chown=app:app /app/public ./public
+USER 10001:10001
+EXPOSE 3000
+CMD ["node", "server.js"]

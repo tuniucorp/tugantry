@@ -1,0 +1,32 @@
+{
+  "versions": [
+    {
+      "version": 1,
+      "zipBytes": 2097152,
+      "contentBytes": 1048576,
+      "documentBytes": 65536,
+      "files": 128,
+      "archiveEntries": 256,
+      "nodes": 128,
+      "depth": 5,
+      "pathBytes": 240,
+      "skills": 100,
+      "messageBytes": 2097152,
+      "fields": ["name", "description", "version"]
+    },
+    {
+      "version": 2,
+      "zipBytes": 6291456,
+      "contentBytes": 5242880,
+      "documentBytes": 65536,
+      "files": 128,
+      "archiveEntries": 256,
+      "nodes": 256,
+      "depth": 5,
+      "pathBytes": 240,
+      "skills": 100,
+      "messageBytes": 8388608,
+      "fields": ["name", "description", "version", "license", "compatibility", "metadata"]
+    }
+  ]
+}

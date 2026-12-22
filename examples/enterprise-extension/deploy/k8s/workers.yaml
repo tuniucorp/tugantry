@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acme-ticket-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acme-ticket-worker
+  template:
+    metadata:
+      labels:
+        app: acme-ticket-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/your-org/acme-ticket-worker:latest
+          ports:
+            - containerPort: 8899
+              name: http
+          envFrom:
+            - secretRef:
+                name: tugantry-acme-secrets
+                optional: true
+          env:
+            - name: PORT
+              value: "8899"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8899
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8899
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acme-ticket-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: acme-ticket-worker
+  ports:
+    - port: 8899
+      targetPort: 8899
+      name: http

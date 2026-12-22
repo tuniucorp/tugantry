@@ -1,0 +1,301 @@
+# Optional Apache APISIX East-West Egress Gateway routes for external HTTP integrations
+# (Zhihu Open Platform, MiniMax Image/H3, Tencent Hunyuan 3D Pro, Tencent Web Search MCP,
+#  and Volcengine Ark Vision/Embedding used by video-index-worker).
+#
+# Why route outbound integration traffic through APISIX?
+#   - Enforces a single reviewed domain allowlist and central audit log for external API calls.
+#   - Authenticates cluster-internal callers via key-auth (ApisixConsumer + ApisixPluginConfig)
+#     with hide_credentials: true and internal host matching (match.hosts), preventing /egress/*
+#     exposure on the public Ingress/CLB or credential leaks to third-party APIs.
+#   - Disables automatic retries (retries: 0) on paid image/video/3D endpoints, aligns gateway
+#     timeouts above Backend timeouts, and disables proxy buffering for SSE/streaming.
+#
+# Prerequisites:
+#   1. Deploy Apache APISIX with CRD support (see deploy/tencentcloud/tke or deploy/volcengine/vke).
+#   2. Create tugantry-egress-secrets in the tugantry namespace (do NOT commit real keys):
+#        kubectl -n tugantry create secret generic tugantry-egress-secrets \
+#          --from-literal=key="$(openssl rand -hex 24)"
+#   3. Apply this file, then configure tugantry-config (or let Terraform/Tofu render it):
+#        ALLOW_PRIVATE_INTEGRATION_ENDPOINTS="true"
+#        ZHIHU_BASE_URL="http://apisix-gateway.ingress-apisix.svc/egress/zhihu"
+#        MINIMAX_BASE_URL="http://apisix-gateway.ingress-apisix.svc/egress/minimax"
+#        HUNYUAN_3D_BASE_URL="http://apisix-gateway.ingress-apisix.svc/egress/hunyuan-3d"
+#        TENCENT_WEB_SEARCH_BASE_URL="http://apisix-gateway.ingress-apisix.svc/egress/tencent-web-search"
+#        VIDEO_ARK_BASE_URL="http://apisix-gateway.ingress-apisix.svc/egress/volc-ark/api/v3"
+#      Both backend.yaml and workers/video-index-worker.yaml automatically read APISIX_EGRESS_KEY
+#      from secret/tugantry-egress-secrets (key: key) without marking Web UI integrations as authorized.
+apiVersion: apisix.apache.org/v2
+kind: ApisixConsumer
+metadata:
+  name: tugantry-egress-client
+  namespace: tugantry
+spec:
+  authParameter:
+    keyAuth:
+      secretRef:
+        name: tugantry-egress-secrets
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixPluginConfig
+metadata:
+  name: tugantry-egress-gateway
+  namespace: tugantry
+spec:
+  plugins:
+    - name: key-auth
+      enable: true
+      config:
+        header: apikey
+        hide_credentials: true
+    - name: proxy-buffering
+      enable: true
+      config:
+        disable_proxy_buffering: true
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixUpstream
+metadata:
+  name: tugantry-egress-zhihu
+  namespace: tugantry
+spec:
+  externalNodes:
+    - type: Domain
+      name: developer.zhihu.com
+      port: 443
+      weight: 100
+  scheme: https
+  passHost: node
+  retries: 0
+  timeout:
+    connect: 15s
+    send: 60s
+    read: 180s
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixUpstream
+metadata:
+  name: tugantry-egress-minimax
+  namespace: tugantry
+spec:
+  externalNodes:
+    - type: Domain
+      name: api.minimaxi.com
+      port: 443
+      weight: 100
+  scheme: https
+  passHost: node
+  retries: 0
+  timeout:
+    connect: 15s
+    send: 60s
+    read: 180s
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixUpstream
+metadata:
+  name: tugantry-egress-hunyuan-3d
+  namespace: tugantry
+spec:
+  externalNodes:
+    - type: Domain
+      name: api.ai3d.cloud.tencent.com
+      port: 443
+      weight: 100
+  scheme: https
+  passHost: node
+  retries: 0
+  timeout:
+    connect: 15s
+    send: 60s
+    read: 180s
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixUpstream
+metadata:
+  name: tugantry-egress-tencent-web-search
+  namespace: tugantry
+spec:
+  externalNodes:
+    - type: Domain
+      name: api.wsa.cloud.tencent.com
+      port: 443
+      weight: 100
+  scheme: https
+  passHost: node
+  retries: 0
+  timeout:
+    connect: 15s
+    send: 60s
+    read: 180s
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixUpstream
+metadata:
+  name: tugantry-egress-volc-ark
+  namespace: tugantry
+spec:
+  externalNodes:
+    - type: Domain
+      name: ark.cn-beijing.volces.com
+      port: 443
+      weight: 100
+  scheme: https
+  passHost: node
+  retries: 0
+  timeout:
+    connect: 15s
+    send: 60s
+    read: 300s
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: tugantry-egress
+  namespace: tugantry
+spec:
+  http:
+    - name: zhihu
+      match:
+        hosts:
+          - apisix-gateway.ingress-apisix.svc
+          - apisix-gateway.ingress-apisix.svc.cluster.local
+        paths:
+          - /egress/zhihu/*
+      plugin_config_name: tugantry-egress-gateway
+      upstreams:
+        - name: tugantry-egress-zhihu
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri:
+              - ^/egress/zhihu/?(.*)
+              - /$1
+            headers:
+              set:
+                X-Forwarded-Proto: https
+                X-Forwarded-Port: "443"
+        - name: limit-req
+          enable: true
+          config:
+            rate: 10
+            burst: 20
+            key_type: var
+            key: consumer_name
+            rejected_code: 429
+    - name: minimax
+      match:
+        hosts:
+          - apisix-gateway.ingress-apisix.svc
+          - apisix-gateway.ingress-apisix.svc.cluster.local
+        paths:
+          - /egress/minimax/*
+      plugin_config_name: tugantry-egress-gateway
+      upstreams:
+        - name: tugantry-egress-minimax
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri:
+              - ^/egress/minimax/?(.*)
+              - /$1
+            headers:
+              set:
+                X-Forwarded-Proto: https
+                X-Forwarded-Port: "443"
+        - name: limit-req
+          enable: true
+          config:
+            rate: 10
+            burst: 20
+            key_type: var
+            key: consumer_name
+            rejected_code: 429
+    - name: hunyuan-3d
+      match:
+        hosts:
+          - apisix-gateway.ingress-apisix.svc
+          - apisix-gateway.ingress-apisix.svc.cluster.local
+        paths:
+          - /egress/hunyuan-3d/*
+      plugin_config_name: tugantry-egress-gateway
+      upstreams:
+        - name: tugantry-egress-hunyuan-3d
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri:
+              - ^/egress/hunyuan-3d/?(.*)
+              - /$1
+            headers:
+              set:
+                X-Forwarded-Proto: https
+                X-Forwarded-Port: "443"
+        - name: limit-req
+          enable: true
+          config:
+            rate: 5
+            burst: 10
+            key_type: var
+            key: consumer_name
+            rejected_code: 429
+    - name: tencent-web-search
+      match:
+        hosts:
+          - apisix-gateway.ingress-apisix.svc
+          - apisix-gateway.ingress-apisix.svc.cluster.local
+        paths:
+          - /egress/tencent-web-search/*
+      plugin_config_name: tugantry-egress-gateway
+      upstreams:
+        - name: tugantry-egress-tencent-web-search
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri:
+              - ^/egress/tencent-web-search/?(.*)
+              - /$1
+            headers:
+              set:
+                X-Forwarded-Proto: https
+                X-Forwarded-Port: "443"
+        - name: limit-req
+          enable: true
+          config:
+            rate: 20
+            burst: 40
+            key_type: var
+            key: consumer_name
+            rejected_code: 429
+    - name: volc-ark
+      match:
+        hosts:
+          - apisix-gateway.ingress-apisix.svc
+          - apisix-gateway.ingress-apisix.svc.cluster.local
+        paths:
+          - /egress/volc-ark/*
+      plugin_config_name: tugantry-egress-gateway
+      upstreams:
+        - name: tugantry-egress-volc-ark
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri:
+              - ^/egress/volc-ark/?(.*)
+              - /$1
+            headers:
+              set:
+                X-Forwarded-Proto: https
+                X-Forwarded-Port: "443"
+        - name: limit-req
+          enable: true
+          config:
+            rate: 20
+            burst: 40
+            key_type: var
+            key: consumer_name
+            rejected_code: 429

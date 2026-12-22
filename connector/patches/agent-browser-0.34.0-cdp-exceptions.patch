@@ -1,0 +1,1215 @@
+--- a/cli/Cargo.toml
++++ b/cli/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "agent-browser"
+-version = "0.34.0"
++version = "0.34.0+tugantry.7"
+ edition = "2021"
+ description = "Fast browser automation CLI for AI agents"
+ license = "Apache-2.0"
+--- a/cli/Cargo.lock
++++ b/cli/Cargo.lock
+@@ -45,7 +45,7 @@
+
+ [[package]]
+ name = "agent-browser"
+-version = "0.34.0"
++version = "0.34.0+tugantry.7"
+ dependencies = [
+  "aes-gcm",
+  "async-trait",
+--- a/cli/src/connection.rs
++++ b/cli/src/connection.rs
+@@ -1543,6 +1543,26 @@
+     // === Daemon Version Mismatch Detection Tests ===
+
+     #[test]
++    fn tugantry_cdp_exceptions_rejects_unpatched_daemon() {
++        let dir = tempfile::tempdir().unwrap();
++        let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR", "XDG_RUNTIME_DIR", "AGENT_BROWSER_NAMESPACE"]);
++        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
++        guard.remove("AGENT_BROWSER_NAMESPACE");
++        fs::write(dir.path().join("tugantry-upgrade.version"), "0.34.0").unwrap();
++        assert!(!daemon_version_matches("tugantry-upgrade"));
++        fs::write(dir.path().join("tugantry-upgrade.version"), "0.34.0+tugantry.3").unwrap();
++        assert!(!daemon_version_matches("tugantry-upgrade"));
++        fs::write(dir.path().join("tugantry-upgrade.version"), "0.34.0+tugantry.4").unwrap();
++        assert!(!daemon_version_matches("tugantry-upgrade"));
++        fs::write(dir.path().join("tugantry-upgrade.version"), "0.34.0+tugantry.5").unwrap();
++        assert!(!daemon_version_matches("tugantry-upgrade"));
++        fs::write(dir.path().join("tugantry-upgrade.version"), "0.34.0+tugantry.6").unwrap();
++        assert!(!daemon_version_matches("tugantry-upgrade"));
++        fs::write(dir.path().join("tugantry-upgrade.version"), env!("CARGO_PKG_VERSION")).unwrap();
++        assert!(daemon_version_matches("tugantry-upgrade"));
++    }
++
++    #[test]
+     fn test_daemon_version_matches_same_version() {
+         let dir = std::env::temp_dir().join("ab-test-version-match");
+         let _ = fs::create_dir_all(&dir);
+--- a/cli/src/native/cdp/client.rs
++++ b/cli/src/native/cdp/client.rs
+@@ -321,6 +321,21 @@
+         let result = self
+             .send_command(method, Some(params_value), session_id)
+             .await?;
++        // TuGantry: an exception object is not a successful element/value.
++        if matches!(method, "Runtime.evaluate" | "Runtime.callFunctionOn") {
++            if let Some(details) = result.get("exceptionDetails").filter(|v| !v.is_null()) {
++                let exception = details.get("exception");
++                let syntax_error = exception.and_then(|v| v.get("className")).and_then(Value::as_str)
++                    == Some("SyntaxError")
++                    || exception.and_then(|v| v.get("description")).and_then(Value::as_str)
++                        .is_some_and(|v| v.trim_start().starts_with("SyntaxError:"));
++                return Err(if syntax_error {
++                    "SyntaxError: browser evaluation failed"
++                } else {
++                    "Browser evaluation failed"
++                }.to_string());
++            }
++        }
+         serde_json::from_value(result)
+             .map_err(|e| format!("Failed to deserialize CDP response for {}: {}", method, e))
+     }
+@@ -434,3 +449,76 @@
+
+     let _ = sock.set_tcp_keepalive(&keepalive);
+ }
++
++
++#[cfg(test)]
++mod tugantry_cdp_exceptions {
++    use super::*;
++    use serde_json::json;
++    use tokio::net::TcpListener;
++
++    async fn reply(method: &str, result: Value) -> Result<Value, String> {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let address = listener.local_addr().unwrap();
++        let expected = method.to_string();
++        let server = tokio::spawn(async move {
++            let (stream, _) = listener.accept().await.unwrap();
++            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
++            while let Some(Ok(frame)) = socket.next().await {
++                if let Message::Text(text) = frame {
++                    let command: Value = serde_json::from_str(&text).unwrap();
++                    assert_eq!(command["method"], expected);
++                    socket.send(Message::Text(json!({"id":command["id"],"result":result}).to_string())).await.unwrap();
++                    break;
++                }
++            }
++        });
++        let client = CdpClient::connect(&format!("ws://{address}")).await.unwrap();
++        let response = tokio::time::timeout(
++            std::time::Duration::from_secs(3),
++            client.send_command_typed(method, &json!({}), None),
++        ).await.unwrap();
++        server.await.unwrap();
++        response
++    }
++
++    fn exception(description: &str, class_name: &str) -> Value {
++        let error = json!({"type":"object","subtype":"error","className":class_name,"objectId":"synthetic-exception-object","description":description});
++        json!({"result":error,"exceptionDetails":{"text":"Uncaught","exception":error,"lineNumber":0,"columnNumber":0}})
++    }
++
++    #[tokio::test]
++    async fn invalid_selector_exception_is_failure_before_object_id_is_used() {
++        let result = reply("Runtime.evaluate", exception("SyntaxError: synthetic invalid selector [", "DOMException")).await;
++        assert_eq!(result.unwrap_err(), "SyntaxError: browser evaluation failed");
++    }
++
++    #[tokio::test]
++    async fn getter_exception_is_failure_and_does_not_expose_details() {
++        let result = reply("Runtime.callFunctionOn", exception("TypeError: synthetic private detail", "TypeError")).await;
++        assert_eq!(result.unwrap_err(), "Browser evaluation failed");
++    }
++
++    #[tokio::test]
++    async fn valid_empty_text_stays_success() {
++        let value = json!({"result":{"type":"string","value":""},"exceptionDetails":null});
++        assert_eq!(reply("Runtime.callFunctionOn", value.clone()).await.unwrap(), value);
++    }
++
++    #[tokio::test]
++    async fn valid_missing_attribute_stays_success() {
++        let value = json!({"result":{"type":"object","subtype":"null","value":null}});
++        assert_eq!(reply("Runtime.callFunctionOn", value.clone()).await.unwrap(), value);
++    }
++
++    #[tokio::test]
++    async fn ordinary_dom_response_stays_unchanged() {
++        let value = json!({"object":{"type":"object","objectId":"synthetic-node"}});
++        assert_eq!(reply("DOM.resolveNode", value.clone()).await.unwrap(), value);
++    }
++
++    #[tokio::test]
++    async fn malformed_exception_is_failure() {
++        assert!(reply("Runtime.evaluate", json!({"result":{"type":"undefined"},"exceptionDetails":{}})).await.is_err());
++    }
++}
+--- a/cli/src/native/snapshot.rs
++++ b/cli/src/native/snapshot.rs
+@@ -368,13 +368,7 @@
+
+     for (idx, node) in tree_nodes.iter().enumerate() {
+         let role = node.role.as_str();
+-        let mut should_ref = if INTERACTIVE_ROLES.contains(&role) {
+-            true
+-        } else if CONTENT_ROLES.contains(&role) {
+-            !node.name.is_empty()
+-        } else {
+-            false
+-        };
++        let mut should_ref = snapshot_read_ref(node, options);
+
+         if node
+             .backend_node_id
+@@ -1072,6 +1066,16 @@
+     (tree_nodes, root_indices)
+ }
+
++fn snapshot_read_ref(node: &TreeNode, options: &SnapshotOptions) -> bool {
++    INTERACTIVE_ROLES.contains(&node.role.as_str())
++        || (CONTENT_ROLES.contains(&node.role.as_str()) && !node.name.is_empty())
++        || (!options.interactive
++            && node.backend_node_id.is_some()
++            && node.children.len() > 1
++            && STRUCTURAL_ROLES.contains(&node.role.as_str())
++            && !matches!(node.role.as_str(), "RootWebArea" | "WebArea"))
++}
++
+ fn render_tree(
+     nodes: &[TreeNode],
+     idx: usize,
+@@ -1599,3 +1603,44 @@
+         assert_eq!(nodes[0].role, "LabelText"); // unchanged
+     }
+ }
++
++#[cfg(test)]
++mod tugantry_cdp_exceptions_snapshot {
++    use super::*;
++
++    fn comments() -> TreeNode {
++        let mut node = TreeNode::empty();
++        node.role = "generic".to_string();
++        node.backend_node_id = Some(42);
++        node.children = vec![1, 2];
++        node
++    }
++
++    #[test]
++    fn comment_container_has_a_native_read_reference() {
++        assert!(snapshot_read_ref(&comments(), &SnapshotOptions::default()));
++    }
++
++    #[test]
++    fn unresolved_nodes_and_single_child_wrappers_stay_unreferenced() {
++        let mut node = comments();
++        node.backend_node_id = None;
++        assert!(!snapshot_read_ref(&node, &SnapshotOptions::default()));
++        node.backend_node_id = Some(42);
++        node.children = vec![1];
++        assert!(!snapshot_read_ref(&node, &SnapshotOptions::default()));
++    }
++
++    #[test]
++    fn interactive_scope_and_existing_controls_are_unchanged() {
++        let mut options = SnapshotOptions::default();
++        options.interactive = true;
++        assert!(!snapshot_read_ref(&comments(), &options));
++        let mut node = comments();
++        node.role = "button".to_string();
++        assert!(snapshot_read_ref(&node, &options));
++        node.role = "heading".to_string();
++        node.name = "Account".to_string();
++        assert!(snapshot_read_ref(&node, &options));
++    }
++}
+--- a/cli/src/commands.rs
++++ b/cli/src/commands.rs
+@@ -2489,10 +2489,17 @@
+
+ fn parse_get(rest: &[&str], id: &str) -> Result<Value, ParseError> {
+     const VALID: &[&str] = &[
+-        "text", "html", "value", "attr", "url", "title", "count", "box", "styles", "cdp-url",
++        "visible-text", "text", "html", "value", "attr", "url", "title", "count", "box", "styles", "cdp-url",
+     ];
+
+     match rest.first().copied() {
++        Some("visible-text") => {
++            let sel = rest.get(1).ok_or_else(|| ParseError::MissingArguments {
++                context: "get visible-text".to_string(),
++                usage: "get visible-text <selector>",
++            })?;
++            Ok(json!({ "id": id, "action": "getvisibletext", "selector": sel }))
++        }
+         Some("text") => {
+             let sel = rest.get(1).ok_or_else(|| ParseError::MissingArguments {
+                 context: "get text".to_string(),
+@@ -5885,3 +5892,16 @@
+         assert!(matches!(err, ParseError::MissingArguments { .. }));
+     }
+ }
++
++#[cfg(test)]
++mod tugantry_cdp_exceptions_visible_text_parser {
++    use super::*;
++    #[test]
++    fn visible_text_is_a_fixed_read_operation() {
++        assert_eq!(parse_get(&["visible-text", "@e3"], "visible").unwrap(),
++            json!({"id":"visible", "action":"getvisibletext", "selector":"@e3"}));
++        assert!(parse_get(&["visible-text"], "visible").is_err());
++        assert!(parse_get(&["visible_text", "body"], "visible").is_err());
++        assert_eq!(parse_get(&["text", "body"], "old").unwrap()["action"], "gettext");
++    }
++}
+--- a/cli/src/native/actions.rs
++++ b/cli/src/native/actions.rs
+@@ -2474,7 +2474,7 @@
+         "check" => handle_check(cmd, state).await,
+         "uncheck" => handle_uncheck(cmd, state).await,
+         "wait" => handle_wait(cmd, state).await,
+-        "gettext" => handle_gettext(cmd, state).await,
++        "gettext" | "getvisibletext" => handle_gettext(cmd, state).await,
+         "getattribute" => handle_getattribute(cmd, state).await,
+         "isvisible" => handle_isvisible(cmd, state).await,
+         "isenabled" => handle_isenabled(cmd, state).await,
+@@ -5428,16 +5428,15 @@
+         .and_then(|v| v.as_str())
+         .ok_or("Missing 'selector' parameter")?;
+
+-    let text = super::element::get_element_text(
+-        &mgr.client,
+-        &session_id,
+-        &state.ref_map,
+-        selector,
+-        &state.iframe_sessions,
+-    )
+-    .await?;
++    let visible = cmd["action"] == "getvisibletext";
++    let text = if visible {
++        super::element::get_element_visible_text(&mgr.client, &session_id, &state.ref_map, selector, &state.iframe_sessions).await?
++    } else {
++        super::element::get_element_text(&mgr.client, &session_id, &state.ref_map, selector, &state.iframe_sessions).await?
++    };
+     let url = mgr.get_url().await.unwrap_or_default();
+-    Ok(json!({ "text": text, "origin": url }))
++    if visible { Ok(json!({ "visible_text": text, "origin": url })) }
++    else { Ok(json!({ "text": text, "origin": url })) }
+ }
+
+ async fn handle_getattribute(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+--- a/cli/src/native/element.rs
++++ b/cli/src/native/element.rs
+@@ -109,7 +109,7 @@
+
+     pub fn clear(&mut self) {
+         self.map.clear();
+-        self.next_ref = 1;
++        // Do not let a ref from an older snapshot identify a different node.
+     }
+
+     pub fn next_ref_num(&self) -> usize {
+@@ -311,65 +311,39 @@
+         let effective_session_id =
+             resolve_frame_session(entry.frame_id.as_deref(), session_id, iframe_sessions);
+
+-        // Try cached backend_node_id first (fast path)
+-        if let Some(backend_node_id) = entry.backend_node_id {
+-            scroll_node_into_view(client, effective_session_id, backend_node_id).await;
+-            let result: Result<DomGetBoxModelResult, String> = client
+-                .send_command_typed(
+-                    "DOM.getBoxModel",
+-                    &DomGetBoxModelParams {
+-                        backend_node_id: Some(backend_node_id),
+-                        node_id: None,
+-                        object_id: None,
+-                    },
+-                    Some(effective_session_id),
+-                )
+-                .await;
+-
+-            if let Ok(r) = result {
+-                let (x, y) = box_model_center(&r.model);
+-                check_node_interception(
+-                    client,
+-                    effective_session_id,
+-                    backend_node_id,
+-                    selector_or_ref,
+-                    x,
+-                    y,
+-                )
+-                .await?;
+-                return Ok((x, y, effective_session_id.to_string()));
+-            }
+-            // backend_node_id is stale; re-query the accessibility tree below
+-        }
+-
+-        // Fallback: re-query the accessibility tree to find a fresh node by role/name
+-        let fresh_id = find_node_id_by_role_name(
+-            client,
+-            session_id,
+-            &entry.role,
+-            &entry.name,
+-            entry.nth,
+-            entry.frame_id.as_deref(),
+-            iframe_sessions,
+-        )
+-        .await?;
+-        scroll_node_into_view(client, effective_session_id, fresh_id).await;
+-        let result: DomGetBoxModelResult = client
++        let (backend_node_id, object_id) =
++            resolve_bound_ref(client, effective_session_id, entry).await?;
++        scroll_node_into_view(client, effective_session_id, backend_node_id).await;
++        let result: Result<DomGetBoxModelResult, String> = client
+             .send_command_typed(
+                 "DOM.getBoxModel",
+                 &DomGetBoxModelParams {
+-                    backend_node_id: Some(fresh_id),
++                    backend_node_id: Some(backend_node_id),
+                     node_id: None,
+                     object_id: None,
+                 },
+                 Some(effective_session_id),
+             )
+-            .await?;
++            .await;
++        let result = match result {
++            Ok(result) => result,
++            Err(error) => {
++                // Scrolling can cause a virtual list to replace the original node.
++                ensure_ref_connected(client, effective_session_id, &object_id).await?;
++                return Err(ref_node_error(error));
++            }
++        };
++        if result.model.width <= 0 || result.model.height <= 0
++            || result.model.content.len() != 8
++            || result.model.content.iter().any(|value| !value.is_finite())
++        {
++            return Err("Element is not visible".to_string());
++        }
+         let (x, y) = box_model_center(&result.model);
+         check_node_interception(
+             client,
+             effective_session_id,
+-            fresh_id,
++            &object_id,
+             selector_or_ref,
+             x,
+             y,
+@@ -395,71 +369,54 @@
+     Ok((x, y, session_id.to_string()))
+ }
+
+-/// Hit-test a ref-resolved node at its computed click point and error if an
+-/// unrelated element (overlay, banner, sticky header) would receive the input
+-/// instead. Best effort: resolution failures skip the check rather than block
+-/// the interaction.
++/// Validate the original ref node and hit-test it before dispatching input.
+ async fn check_node_interception(
+     client: &CdpClient,
+     session_id: &str,
+-    backend_node_id: i64,
++    object_id: &str,
+     target: &str,
+     x: f64,
+     y: f64,
+ ) -> Result<(), String> {
+-    let resolved: Result<DomResolveNodeResult, String> = client
+-        .send_command_typed(
+-            "DOM.resolveNode",
+-            &DomResolveNodeParams {
+-                backend_node_id: Some(backend_node_id),
+-                node_id: None,
+-                object_group: Some("agent-browser".to_string()),
+-            },
+-            Some(session_id),
+-        )
+-        .await;
+-    let Ok(resolved) = resolved else {
+-        return Ok(());
+-    };
+-    let Some(object_id) = resolved.object.object_id else {
+-        return Ok(());
+-    };
+     // Box-model coordinates are in the top-level viewport space, so the
+     // hit-test starts from the top document. For an OOPIF node the
+     // frameElement walk stops at the process boundary, where the frame's own
+     // document and session-local coordinates are already consistent.
+     let function = format!(
+         r#"function(x, y) {{
++            if (this.isConnected !== true) return {{ connected: false }};
+             let topDoc = this.ownerDocument || document;
+             while (topDoc.defaultView && topDoc.defaultView.frameElement) {{
+                 topDoc = topDoc.defaultView.frameElement.ownerDocument;
+             }}
+             const blockerAt = {BLOCKER_AT_JS};
+-            return blockerAt(topDoc, this, x, y);
++            return {{ connected: true, blocker: blockerAt(topDoc, this, x, y) }};
+         }}"#,
+     );
+-    let result = client
+-        .send_command(
++    let result: EvaluateResult = client
++        .send_command_typed(
+             "Runtime.callFunctionOn",
+-            Some(serde_json::json!({
++            &serde_json::json!({
+                 "objectId": object_id,
+                 "functionDeclaration": function,
+                 "arguments": [{ "value": x }, { "value": y }],
+                 "returnByValue": true,
+-            })),
++            }),
+             Some(session_id),
+         )
+-        .await;
+-    if let Ok(value) = result {
+-        if let Some(blocker) = value
+-            .get("result")
+-            .and_then(|r| r.get("value"))
+-            .and_then(|v| v.as_str())
+-        {
+-            return Err(intercepted_error(target, blocker));
+-        }
+-    }
+-    Ok(())
++        .await
++        .map_err(ref_node_error)?;
++    let value = result.result.value.unwrap_or(Value::Null);
++    match value.get("connected").and_then(Value::as_bool) {
++        Some(true) => {},
++        Some(false) => return Err(stale_ref_error()),
++        None => return Err("Browser evaluation failed".to_string()),
++    }
++    match value.get("blocker") {
++        Some(Value::Null) => Ok(()),
++        Some(Value::String(blocker)) => Err(intercepted_error(target, blocker)),
++        _ => Err("Browser evaluation failed".to_string()),
++    }
+ }
+
+ /// Coordinates from DOM.getBoxModel are viewport-relative, and input events
+@@ -491,54 +448,7 @@
+         let effective_session_id =
+             resolve_frame_session(entry.frame_id.as_deref(), session_id, iframe_sessions);
+
+-        // Try cached backend_node_id first (fast path)
+-        if let Some(backend_node_id) = entry.backend_node_id {
+-            let result: Result<DomResolveNodeResult, String> = client
+-                .send_command_typed(
+-                    "DOM.resolveNode",
+-                    &DomResolveNodeParams {
+-                        backend_node_id: Some(backend_node_id),
+-                        node_id: None,
+-                        object_group: Some("agent-browser".to_string()),
+-                    },
+-                    Some(effective_session_id),
+-                )
+-                .await;
+-
+-            if let Ok(r) = result {
+-                if let Some(object_id) = r.object.object_id {
+-                    return Ok((object_id, effective_session_id.to_string()));
+-                }
+-            }
+-            // backend_node_id is stale; re-query the accessibility tree below
+-        }
+-
+-        // Fallback: re-query the accessibility tree to find a fresh node by role/name
+-        let fresh_id = find_node_id_by_role_name(
+-            client,
+-            session_id,
+-            &entry.role,
+-            &entry.name,
+-            entry.nth,
+-            entry.frame_id.as_deref(),
+-            iframe_sessions,
+-        )
+-        .await?;
+-        let result: DomResolveNodeResult = client
+-            .send_command_typed(
+-                "DOM.resolveNode",
+-                &DomResolveNodeParams {
+-                    backend_node_id: Some(fresh_id),
+-                    node_id: None,
+-                    object_group: Some("agent-browser".to_string()),
+-                },
+-                Some(effective_session_id),
+-            )
+-            .await?;
+-        let object_id = result
+-            .object
+-            .object_id
+-            .ok_or_else(|| format!("No objectId for ref {}", ref_id))?;
++        let (_, object_id) = resolve_bound_ref(client, effective_session_id, entry).await?;
+         return Ok((object_id, effective_session_id.to_string()));
+     }
+
+@@ -622,55 +532,68 @@
+         .unwrap_or(session_id)
+ }
+
+-/// Re-query the accessibility tree to find a node matching role+name+nth,
+-/// returning its fresh backendDOMNodeId. This uses the same data source
+-/// (Accessibility.getFullAXTree) that built the ref map during snapshot,
+-/// so role/name matching is guaranteed to be consistent.
+-async fn find_node_id_by_role_name(
+-    client: &CdpClient,
+-    session_id: &str,
+-    role: &str,
+-    name: &str,
+-    nth: Option<usize>,
+-    frame_id: Option<&str>,
+-    iframe_sessions: &HashMap<String, String>,
+-) -> Result<i64, String> {
+-    let (ax_params, effective_session_id) =
+-        resolve_ax_session(frame_id, session_id, iframe_sessions);
+-    let ax_tree: GetFullAXTreeResult = client
+-        .send_command_typed(
+-            "Accessibility.getFullAXTree",
+-            &ax_params,
+-            Some(effective_session_id),
+-        )
+-        .await?;
+-
+-    let nth_index = nth.unwrap_or(0);
+-    let mut match_count: usize = 0;
+-
+-    for node in &ax_tree.nodes {
+-        if node.ignored.unwrap_or(false) {
+-            continue;
+-        }
+-        let node_role = extract_ax_string(&node.role);
+-        let node_name = extract_ax_string(&node.name);
+-        if node_role == role && node_name == name {
+-            if match_count == nth_index {
+-                return node.backend_d_o_m_node_id.ok_or_else(|| {
+-                    format!(
+-                        "AX node has no backendDOMNodeId for role={} name={}",
+-                        role, name
+-                    )
+-                });
+-            }
+-            match_count += 1;
+-        }
+-    }
+-
+-    Err(format!(
+-        "Could not locate element with role={} name={}",
+-        role, name
+-    ))
++fn stale_ref_error() -> String {
++    "Element not found: stale reference; take a new snapshot".to_string()
++}
++
++// Only known node-lifetime failures are locator misses. Preserve other CDP failures.
++fn ref_node_error(error: String) -> String {
++    let message = error.strip_prefix("CDP error (")
++        .and_then(|rest| rest.split_once("): "))
++        .map(|(_, message)| message);
++    match message {
++        Some("No node with given id found" | "Could not find node with given id"
++            | "Could not find object with given id") => stale_ref_error(),
++        Some("Could not compute box model." | "Node does not have a layout object") =>
++            "Element is not visible".to_string(),
++        _ => error,
++    }
++}
++
++async fn ensure_ref_connected(
++    client: &CdpClient,
++    session_id: &str,
++    object_id: &str,
++) -> Result<(), String> {
++    let result: EvaluateResult = client.send_command_typed(
++        "Runtime.callFunctionOn",
++        &serde_json::json!({
++            "objectId": object_id,
++            "functionDeclaration": "function() { return this.isConnected === true; }",
++            "returnByValue": true,
++        }),
++        Some(session_id),
++    ).await.map_err(ref_node_error)?;
++    match result.result.value.and_then(|value| value.as_bool()) {
++        Some(true) => Ok(()),
++        Some(false) => Err(stale_ref_error()),
++        None => Err("Browser evaluation failed".to_string()),
++    }
++}
++
++async fn resolve_bound_ref(
++    client: &CdpClient,
++    session_id: &str,
++    entry: &RefEntry,
++) -> Result<(i64, String), String> {
++    // A ref identifies one snapshot node. Role/name/nth cannot prove its identity
++    // after a redraw, even when a different node has the same name or position.
++    let backend_node_id = entry.backend_node_id.ok_or_else(stale_ref_error)?;
++    let result: DomResolveNodeResult = client.send_command_typed(
++        "DOM.resolveNode",
++        &DomResolveNodeParams {
++            backend_node_id: Some(backend_node_id),
++            node_id: None,
++            object_group: Some("agent-browser".to_string()),
++        },
++        Some(session_id),
++    ).await.map_err(ref_node_error)?;
++    if result.object.subtype.as_deref() != Some("node") {
++        return Err(stale_ref_error());
++    }
++    let object_id = result.object.object_id.ok_or_else(stale_ref_error)?;
++    ensure_ref_connected(client, session_id, &object_id).await?;
++    Ok((backend_node_id, object_id))
+ }
+
+ pub(super) fn extract_ax_string(value: &Option<AXValue>) -> String {
+@@ -837,6 +760,239 @@
+     }
+ }
+
++#[cfg(test)]
++mod tugantry_cdp_exceptions_refs {
++    use super::*;
++    use futures_util::{SinkExt, StreamExt};
++    use serde_json::json;
++    use tokio::net::TcpListener;
++    use tokio::task::JoinHandle;
++    use tokio_tungstenite::tungstenite::Message;
++
++    #[test]
++    fn clearing_a_snapshot_does_not_recycle_reference_numbers() {
++        let mut map = refs(Some(42), "generic", "");
++        map.set_next_ref_num(7);
++        map.clear();
++        assert!(map.get("e1").is_none());
++        assert_eq!(map.next_ref_num(), 7);
++    }
++
++    async fn scripted_client(steps: Vec<(&'static str, Value)>) -> (CdpClient, JoinHandle<Vec<Value>>) {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let address = listener.local_addr().unwrap();
++        let server = tokio::spawn(async move {
++            let (stream, _) = listener.accept().await.unwrap();
++            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
++            let mut calls = Vec::new();
++            for (method, mut reply) in steps {
++                let frame = tokio::time::timeout(
++                    std::time::Duration::from_secs(3), socket.next(),
++                ).await.unwrap().unwrap().unwrap();
++                let Message::Text(text) = frame else { panic!("expected CDP command") };
++                let command: Value = serde_json::from_str(&text).unwrap();
++                assert_eq!(command["method"], method, "unexpected CDP command: {command}");
++                reply["id"] = command["id"].clone();
++                calls.push(command);
++                socket.send(Message::Text(reply.to_string())).await.unwrap();
++            }
++            calls
++        });
++        let client = CdpClient::connect(&format!("ws://{address}")).await.unwrap();
++        (client, server)
++    }
++
++    fn refs(backend: Option<i64>, role: &str, name: &str) -> RefMap {
++        let mut refs = RefMap::new();
++        refs.add("e1".into(), backend, role, name, Some(3));
++        refs
++    }
++
++    fn node() -> Value {
++        json!({"result":{"object":{"type":"object","subtype":"node","objectId":"original-node"}}})
++    }
++
++    fn connected(value: bool) -> Value {
++        json!({"result":{"result":{"type":"boolean","value":value}}})
++    }
++
++    fn box_model() -> Value {
++        json!({"result":{"model":{"content":[10,20,20,20,20,30,10,30],
++            "padding":[],"border":[],"margin":[],"width":10,"height":10}}})
++    }
++
++    fn prefix() -> Vec<(&'static str, Value)> {
++        vec![("DOM.resolveNode", node()), ("Runtime.callFunctionOn", connected(true)),
++            ("DOM.scrollIntoViewIfNeeded", json!({"result":{}}))]
++    }
++
++    async fn checked_calls(server: JoinHandle<Vec<Value>>) -> Vec<Value> {
++        let calls = server.await.unwrap();
++        assert!(calls.iter().all(|call| !call["method"].as_str().unwrap().starts_with("Input.")
++            && call["method"] != "Accessibility.getFullAXTree"));
++        calls
++    }
++
++    #[tokio::test]
++    async fn detached_ref_read_fails_instead_of_returning_old_text() {
++        let (client, server) = scripted_client(vec![
++            ("DOM.resolveNode", node()), ("Runtime.callFunctionOn", connected(false)),
++        ]).await;
++        let error = get_element_text(&client, "main", &refs(Some(42), "generic", ""),
++            "@e1", &HashMap::new()).await.unwrap_err();
++        assert_eq!(error, stale_ref_error());
++        checked_calls(server).await;
++    }
++
++    #[tokio::test]
++    async fn detached_ref_click_never_dispatches_input() {
++        let (client, server) = scripted_client(vec![
++            ("DOM.resolveNode", node()), ("Runtime.callFunctionOn", connected(false)),
++        ]).await;
++        let error = super::super::interaction::click(&client, "main",
++            &refs(Some(42), "generic", ""), "@e1", "left", 1, &HashMap::new())
++            .await.err().unwrap();
++        assert_eq!(error, stale_ref_error());
++        checked_calls(server).await;
++    }
++
++    #[tokio::test]
++    async fn ref_detached_during_scroll_is_not_rebound() {
++        let mut steps = prefix();
++        steps.extend([
++            ("DOM.getBoxModel", json!({"error":{"code":-32000,"message":"Could not compute box model."}})),
++            ("Runtime.callFunctionOn", connected(false)),
++        ]);
++        let (client, server) = scripted_client(steps).await;
++        let error = super::super::interaction::click(&client, "main",
++            &refs(Some(42), "generic", ""), "@e1", "left", 1, &HashMap::new())
++            .await.err().unwrap();
++        assert_eq!(error, stale_ref_error());
++        checked_calls(server).await;
++    }
++
++    #[tokio::test]
++    async fn connected_ref_without_layout_is_not_visible() {
++        for hidden in [false, true] {
++            let mut steps = prefix();
++            if hidden {
++                steps.extend([
++                    ("DOM.getBoxModel", json!({"error":{"code":-32000,"message":"Could not compute box model."}})),
++                    ("Runtime.callFunctionOn", connected(true)),
++                ]);
++            } else {
++                let mut model = box_model();
++                model["result"]["model"]["height"] = json!(0);
++                steps.push(("DOM.getBoxModel", model));
++            }
++            let (client, server) = scripted_client(steps).await;
++            let error = resolve_element_center(&client, "main",
++                &refs(Some(42), "generic", ""), "@e1", &HashMap::new()).await.unwrap_err();
++            assert_eq!(error, "Element is not visible");
++            checked_calls(server).await;
++        }
++    }
++
++    #[tokio::test]
++    async fn missing_ref_node_never_uses_role_name_or_order() {
++        for (role, name) in [("generic", ""), ("button", "讲解")] {
++            let (client, server) = scripted_client(vec![
++                ("DOM.resolveNode", json!({"error":{"code":-32000,"message":"No node with given id found"}})),
++            ]).await;
++            let error = resolve_element_center(&client, "main",
++                &refs(Some(42), role, name), "@e1", &HashMap::new()).await.unwrap_err();
++            assert_eq!(error, stale_ref_error());
++            checked_calls(server).await;
++        }
++    }
++
++    #[tokio::test]
++    async fn ref_without_native_identity_is_rejected() {
++        let (client, server) = scripted_client(vec![]).await;
++        let error = resolve_element_object_id(&client, "main",
++            &refs(None, "button", "讲解"), "@e1", &HashMap::new()).await.unwrap_err();
++        assert_eq!(error, stale_ref_error());
++        checked_calls(server).await;
++    }
++
++    #[tokio::test]
++    async fn connected_ref_empty_text_stays_successful() {
++        let (client, server) = scripted_client(vec![
++            ("DOM.resolveNode", node()), ("Runtime.callFunctionOn", connected(true)),
++            ("Runtime.callFunctionOn", json!({"result":{"result":{"type":"string","value":""}}})),
++        ]).await;
++        assert_eq!(get_element_text(&client, "main", &refs(Some(42), "generic", ""),
++            "@e1", &HashMap::new()).await.unwrap(), "");
++        let calls = checked_calls(server).await;
++        assert_eq!(calls[2]["params"]["objectId"], "original-node");
++    }
++
++    #[tokio::test]
++    async fn connected_frame_ref_preserves_identity_and_scroll() {
++        let mut steps = prefix();
++        steps.extend([
++            ("DOM.getBoxModel", box_model()),
++            ("Runtime.callFunctionOn", json!({"result":{"result":{"type":"object","value":{"connected":true,"blocker":null}}}})),
++        ]);
++        let (client, server) = scripted_client(steps).await;
++        let mut refs = RefMap::new();
++        refs.add_with_frame("e1".into(), Some(42), "generic", "", Some(3), Some("frame"));
++        let frames = HashMap::from([("frame".into(), "child-session".into())]);
++        assert_eq!(resolve_element_center(&client, "main", &refs, "@e1", &frames)
++            .await.unwrap(), (15.0, 25.0, "child-session".into()));
++        let calls = checked_calls(server).await;
++        assert!(calls.iter().all(|call| call["sessionId"] == "child-session"));
++        assert_eq!(calls[0]["params"]["backendNodeId"], 42);
++        assert_eq!(calls[2]["params"]["backendNodeId"], 42);
++        assert_eq!(calls[4]["params"]["objectId"], "original-node");
++    }
++
++    #[tokio::test]
++    async fn hit_test_failures_never_dispatch_input() {
++        for (reply, expected) in [
++            (json!({"result":{"result":{"type":"undefined"},"exceptionDetails":{"text":"Uncaught"}}}), "Browser evaluation failed".to_string()),
++            (json!({"result":{"result":{"type":"object","value":{"connected":false}}}}), stale_ref_error()),
++            (json!({"result":{"result":{"type":"object","value":{"connected":true}}}}), "Browser evaluation failed".to_string()),
++        ] {
++            let mut steps = prefix();
++            steps.extend([("DOM.getBoxModel", box_model()), ("Runtime.callFunctionOn", reply)]);
++            let (client, server) = scripted_client(steps).await;
++            let error = super::super::interaction::click(&client, "main",
++                &refs(Some(42), "generic", ""), "@e1", "left", 1, &HashMap::new())
++                .await.err().unwrap();
++            assert_eq!(error, expected);
++            checked_calls(server).await;
++        }
++    }
++
++    #[tokio::test]
++    async fn covered_ref_fails_before_input() {
++        let mut steps = prefix();
++        steps.extend([
++            ("DOM.getBoxModel", box_model()),
++            ("Runtime.callFunctionOn", json!({"result":{"result":{"type":"object","value":{"connected":true,"blocker":"aside#mask"}}}})),
++        ]);
++        let (client, server) = scripted_client(steps).await;
++        let error = super::super::interaction::click(&client, "main",
++            &refs(Some(42), "generic", ""), "@e1", "left", 1, &HashMap::new())
++            .await.err().unwrap();
++        assert_eq!(error, intercepted_error("@e1", "aside#mask"));
++        checked_calls(server).await;
++    }
++
++    #[tokio::test]
++    async fn unrelated_cdp_error_is_preserved() {
++        let (client, server) = scripted_client(vec![
++            ("DOM.resolveNode", json!({"error":{"code":-32001,"message":"Session with given id not found"}})),
++        ]).await;
++        let error = resolve_element_object_id(&client, "main", &refs(Some(42), "generic", ""),
++            "@e1", &HashMap::new()).await.unwrap_err();
++        assert!(error.starts_with("CDP error (DOM.resolveNode):"));
++        assert_ne!(error, stale_ref_error());
++        checked_calls(server).await;
++    }
++}
++
+ pub async fn get_element_text(
+     client: &CdpClient,
+     session_id: &str,
+@@ -873,6 +1029,41 @@
+         .value
+         .and_then(|v| v.as_str().map(|s| s.to_string()))
+         .unwrap_or_default())
++}
++
++pub async fn get_element_visible_text(
++    client: &CdpClient,
++    session_id: &str,
++    ref_map: &RefMap,
++    selector_or_ref: &str,
++    iframe_sessions: &HashMap<String, String>,
++) -> Result<String, String> {
++    let (object_id, effective_session_id) = resolve_element_object_id(
++        client,
++        session_id,
++        ref_map,
++        selector_or_ref,
++        iframe_sessions,
++    )
++    .await?;
++
++    let result: EvaluateResult = client
++        .send_command_typed(
++            "Runtime.callFunctionOn",
++            &CallFunctionOnParams {
++                function_declaration:
++                    include_str!("visible_text.js").to_string(),
++                object_id: Some(object_id),
++                arguments: None,
++                return_by_value: Some(true),
++                await_promise: Some(false),
++            },
++            Some(&effective_session_id),
++        )
++        .await?;
++
++    result.result.value.and_then(|v| v.as_str().map(str::to_string))
++        .ok_or_else(|| "Invalid visible text response".to_string())
+ }
+
+ pub async fn get_element_attribute(
+@@ -1476,3 +1667,111 @@
+         assert_eq!(session, "parent-session");
+     }
+ }
++
++#[cfg(test)]
++mod tugantry_cdp_exceptions_visible_text {
++    use super::*;
++    use super::super::actions::{execute_command, close_current_browser, DaemonState};
++    use base64::{engine::general_purpose::STANDARD, Engine};
++    use serde_json::json;
++
++    async fn page(html: &str) -> DaemonState {
++        let mut state = DaemonState::new();
++        let launch = execute_command(&json!({"id":"launch", "action":"launch", "headless":true}), &mut state).await;
++        assert_eq!(launch["success"], true, "Chrome is required: {launch}");
++        let url = format!("data:text/html;base64,{}", STANDARD.encode(format!("<meta charset=utf-8>{html}")));
++        let reply = execute_command(&json!({"id":"page", "action":"navigate", "url":url}), &mut state).await;
++        assert_eq!(reply["success"], true, "{reply}");
++        state
++    }
++
++    async fn get(state: &mut DaemonState, action: &str, selector: &str) -> Value {
++        execute_command(&json!({"id":"get", "action":action, "selector":selector}), state).await
++    }
++
++    #[tokio::test]
++    async fn chromium_keeps_visible_table_and_filters_hidden_ancestors() {
++        let mut state = page(r#"<style>.gone {display:none} .transparent {opacity:0}</style>
++          <main id="sheet"><table><tr><th>区域</th><th>酒店</th></tr><tr><td>三亚湾</td><td>基准酒店837</td></tr></table>
++          <p hidden>隐藏旧表已失效</p><p class="gone">隐藏加载中</p>
++          <section class="gone"><p style="display:block">隐藏祖先</p></section>
++          <p style="visibility:hidden">隐藏可见性<span style="visibility:visible">恢复可见</span></p>
++          <div class="transparent"><span style="opacity:1">透明祖先</span></div>
++          <p style="opacity:0">透明文字</p><div style="content-visibility:hidden">隐藏内容</div>
++          <div style="display:contents">无自身盒子<span>仍可见</span></div>
++          <p aria-hidden="true">视觉可见837</p><p>行内<span>连接</span>文字</p>
++          <pre>保留  空格\n第二行</pre><script>"不可读脚本"</script></main>"#).await;
++        let result = get(&mut state, "getvisibletext", "#sheet").await;
++        close_current_browser(&mut state).await.unwrap();
++        assert_eq!(result["success"], true, "{result}");
++        let text = result["data"]["visible_text"].as_str().unwrap();
++        for visible in ["区域", "酒店", "三亚湾", "基准酒店837", "恢复可见", "无自身盒子", "仍可见", "视觉可见837", "行内连接文字", "保留  空格"] {
++            assert!(text.contains(visible), "missing {visible}: {text}");
++        }
++        for hidden in ["隐藏旧表已失效", "隐藏加载中", "隐藏祖先", "隐藏可见性", "透明祖先", "透明文字", "隐藏内容", "不可读脚本"] {
++            assert!(!text.contains(hidden), "included {hidden}: {text}");
++        }
++        assert!(text.contains("区域\t酒店"), "table cell boundaries: {text}");
++    }
++
++    #[tokio::test]
++    async fn chromium_empty_hidden_and_canvas_are_not_html_fallbacks() {
++        let mut state = page(r#"<div id="empty"><span hidden>旧表已失效</span></div>
++          <div id="hidden" hidden>加载中</div><canvas id="canvas">隐藏画布回退</canvas>
++          <div id="loading">加载中，请稍候</div><div id="denied">没有访问权限</div>
++          <div id="contents" style="display:contents"><span>有布局的子节点</span></div>"#).await;
++        for selector in ["#empty", "#hidden", "#canvas"] {
++            let result = get(&mut state, "getvisibletext", selector).await;
++            assert_eq!(result["success"], true, "{result}");
++            assert_eq!(result["data"]["visible_text"], "", "{result}");
++        }
++        // Prove why existing text cannot be substituted without a semantic change.
++        let old = get(&mut state, "gettext", "#empty").await;
++        assert_eq!(old["data"]["text"], "旧表已失效");
++        for (selector, expected) in [("#loading", "加载中，请稍候"), ("#denied", "没有访问权限"), ("#contents", "有布局的子节点")] {
++            let result = get(&mut state, "getvisibletext", selector).await;
++            assert_eq!(result["data"]["visible_text"], expected, "{result}");
++        }
++        close_current_browser(&mut state).await.unwrap();
++    }
++
++    #[tokio::test]
++    async fn chromium_reads_current_native_reference_and_rejects_removed_node() {
++        let mut state = page(r#"<div id="target"><span>本轮单元格927</span><span>本轮单元格928</span></div>"#).await;
++        let snap = execute_command(&json!({"id":"snapshot", "action":"snapshot"}), &mut state).await;
++        assert_eq!(snap["success"], true, "{snap}");
++        let reference = state.ref_map.entries_sorted().into_iter()
++            .find(|(_, entry)| entry.role == "generic").expect("native content reference").0;
++        let result = get(&mut state, "getvisibletext", &format!("@{reference}")).await;
++        assert_eq!(result["data"]["visible_text"], "本轮单元格927本轮单元格928");
++        let change = execute_command(&json!({"id":"change", "action":"evaluate", "script":"document.querySelector('#target').remove()"}), &mut state).await;
++        assert_eq!(change["success"], true, "{change}");
++        let stale = get(&mut state, "getvisibletext", &format!("@{reference}")).await;
++        close_current_browser(&mut state).await.unwrap();
++        assert_eq!(stale["success"], false, "removed reference must not be empty success: {stale}");
++    }
++
++    #[tokio::test]
++    async fn chromium_boxless_ancestors_do_not_hide_rendered_children() {
++        let mut state = page(r#"<main id="sheet">
++          <div style="display:contents;opacity:0"><span>无盒子透明祖先仍可见</span></div>
++          <div style="display:contents;content-visibility:hidden"><span>无盒子内容祖先仍可见</span></div>
++          <div id="root" style="display:contents;opacity:0;content-visibility:hidden">无盒子根仍可见</div>
++          <div style="opacity:0"><div style="display:contents"><span>真实盒子透明祖先隐藏</span></div></div>
++          <div style="content-visibility:hidden"><div style="display:contents"><span>真实盒子内容祖先隐藏</span></div></div>
++          <div style="display:contents;visibility:hidden"><span>继承可见性隐藏</span><span style="visibility:visible">子节点可恢复可见</span></div>
++          </main>"#).await;
++        let result = get(&mut state, "getvisibletext", "#sheet").await;
++        let root = get(&mut state, "getvisibletext", "#root").await;
++        close_current_browser(&mut state).await.unwrap();
++        assert_eq!(result["success"], true, "{result}");
++        let text = result["data"]["visible_text"].as_str().unwrap();
++        for expected in ["无盒子透明祖先仍可见", "无盒子内容祖先仍可见", "无盒子根仍可见", "子节点可恢复可见"] {
++            assert!(text.contains(expected), "missing {expected}: {text}");
++        }
++        for hidden in ["真实盒子透明祖先隐藏", "真实盒子内容祖先隐藏", "继承可见性隐藏"] {
++            assert!(!text.contains(hidden), "included {hidden}: {text}");
++        }
++        assert_eq!(root["data"]["visible_text"], "无盒子根仍可见");
++    }
++}
+--- /dev/null
++++ b/cli/src/native/visible_text.js
+@@ -0,0 +1,67 @@
++function () {
++    'use strict';
++    if (!this.isConnected) throw new Error('Element is detached from document');
++    const styles = new WeakMap();
++    const layout = new WeakMap();
++    const styleOf = element => {
++        if (!styles.has(element)) styles.set(element, getComputedStyle(element));
++        return styles.get(element);
++    };
++    const hasLayout = element => {
++        if (!element) return true;
++        if (layout.has(element)) return layout.get(element);
++        // Walk iteratively: deeply nested pages must not exhaust the JS stack.
++        const ancestors = [];
++        let current = element;
++        while (current && !layout.has(current)) {
++            ancestors.push(current);
++            current = current.parentElement;
++        }
++        let visible = current ? layout.get(current) : true;
++        for (let i = ancestors.length - 1; i >= 0; i--) {
++            const node = ancestors[i];
++            const style = styleOf(node);
++            // Boxless ancestors do not apply opacity or content containment.
++            visible = visible && style.display !== 'none'
++                && (style.display === 'contents'
++                    || style.contentVisibility !== 'hidden' && Number(style.opacity) !== 0);
++            layout.set(node, visible);
++        }
++        return visible;
++    };
++    const output = [];
++    const stack = [{ node: this, end: '' }];
++    while (stack.length) {
++        const { node, end } = stack.pop();
++        if (!node) { output.push(end); continue; }
++        if (node.nodeType === Node.TEXT_NODE) {
++            const parent = node.parentElement;
++            if (!parent || !hasLayout(parent)) continue;
++            const style = styleOf(parent);
++            // visibility is inherited but descendants may explicitly restore it.
++            if (style.visibility !== 'visible') continue;
++            const range = document.createRange();
++            range.selectNodeContents(node);
++            if (![...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) continue;
++            let value = node.nodeValue || '';
++            if (!['pre', 'pre-wrap', 'break-spaces'].includes(style.whiteSpace)) {
++                value = style.whiteSpace === 'pre-line'
++                    ? value.replace(/[\t\f\r ]+/g, ' ')
++                    : value.replace(/[\t\n\f\r ]+/g, ' ');
++            }
++            output.push(value);
++            continue;
++        }
++        if (node.nodeType !== Node.ELEMENT_NODE || !hasLayout(node)
++            || ['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'].includes(node.tagName)) continue;
++        const style = styleOf(node);
++        if (node.tagName === 'BR') { output.push('\n'); continue; }
++        const block = ['block', 'flow-root', 'flex', 'grid', 'list-item', 'table', 'table-row', 'table-caption'].includes(style.display);
++        if (block) output.push('\n');
++        const suffix = style.display === 'table-cell' ? '\t' : block ? '\n' : '';
++        if (suffix) stack.push({ node: null, end: suffix });
++        for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push({ node: node.childNodes[i], end: '' });
++    }
++    // Normalized DOM reading only: no generated content, pixels or hidden fallback.
++    return output.join('').replace(/\t+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
++}
+--- a/cli/src/native/screenshot.rs
++++ b/cli/src/native/screenshot.rs
+@@ -192,9 +192,11 @@
+             .send_command_no_params("Page.getLayoutMetrics", Some(session_id))
+             .await?;
+
++        // CaptureScreenshot.clip uses CSS pixels. The deprecated contentSize
++        // is in device pixels and would apply native display scaling twice.
+         let content_size = metrics
+-            .get("contentSize")
+-            .or_else(|| metrics.get("cssContentSize"));
++            .get("cssContentSize")
++            .or_else(|| metrics.get("contentSize"));
+         if let Some(size) = content_size {
+             let width = size.get("width").and_then(|v| v.as_f64()).unwrap_or(1280.0);
+             let height = size.get("height").and_then(|v| v.as_f64()).unwrap_or(720.0);
+@@ -689,3 +691,65 @@
+         assert_eq!(projected[0].box_.y, 1012);
+     }
+ }
++
++#[cfg(test)]
++mod tugantry_cdp_exceptions_full_page {
++    use super::super::actions::{close_current_browser, execute_command, DaemonState};
++    use base64::{engine::general_purpose::STANDARD, Engine};
++    use serde_json::json;
++
++    #[tokio::test]
++    async fn chromium_full_page_retains_css_size_at_native_high_dpi() {
++        let mut state = DaemonState::new();
++        let profile = tempfile::tempdir().unwrap();
++        let launch = execute_command(
++            &json!({
++                "id":"launch", "action":"launch", "headless":true,
++                "profile":profile.path(), "args":["--force-device-scale-factor=2"]
++            }),
++            &mut state,
++        )
++        .await;
++        assert_eq!(launch["success"], true, "Chrome is required: {launch}");
++        let mut captures = Vec::new();
++        for dpr in [1.0, 2.0] {
++            let viewport = execute_command(&json!({"id":"viewport", "action":"viewport", "width":1751, "height":1060, "deviceScaleFactor":dpr}), &mut state).await;
++            assert_eq!(viewport["success"], true, "{viewport}");
++            for height in [1060, 1500] {
++                let html = format!("<meta charset=utf-8><style>body{{margin:0}}main{{height:{height}px;background:#c7e8d2}}</style><main>截图基准</main>");
++                let url = format!("data:text/html;base64,{}", STANDARD.encode(html));
++                let reply = execute_command(
++                    &json!({"id":"page", "action":"navigate", "url":url}),
++                    &mut state,
++                )
++                .await;
++                assert_eq!(reply["success"], true, "{reply}");
++                for full in [false, true] {
++                    let path = profile
++                        .path()
++                        .join(format!("shot-{dpr}-{height}-{full}.png"));
++                    let reply = execute_command(&json!({"id":"screenshot", "action":"screenshot", "fullPage":full, "path":path}), &mut state).await;
++                    assert_eq!(reply["success"], true, "{reply}");
++                    let png = std::fs::read(&path).unwrap();
++                    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
++                    let actual = (
++                        u32::from_be_bytes(png[16..20].try_into().unwrap()),
++                        u32::from_be_bytes(png[20..24].try_into().unwrap()),
++                    );
++                    let expected = (
++                        (1751.0 * dpr) as u32,
++                        ((if full { height } else { 1060 }) as f64 * dpr) as u32,
++                    );
++                    captures.push((dpr, height, full, actual, expected));
++                }
++            }
++        }
++        close_current_browser(&mut state).await.unwrap();
++        for (dpr, height, full, actual, expected) in captures {
++            assert_eq!(
++                actual, expected,
++                "screenshot must scale CSS size once: dpr={dpr},height={height},full={full}"
++            );
++        }
++    }
++}

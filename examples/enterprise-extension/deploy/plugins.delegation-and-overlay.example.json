@@ -1,0 +1,22 @@
+[
+  {
+    "id": "acme-delegated-erp",
+    "name": "Acme ERP (OIDC Delegated)",
+    "cli": "acme-erp",
+    "version": "1.0.0",
+    "description": "Optional pattern reference: RFC 8693 OIDC token delegation + heavy Runtime overlay skillDir under /opt/acme/skills/...",
+    "availability": "All supported models",
+    "internalOnly": true,
+    "workerUrl": "http://acme-ticket-worker:8899",
+    "workerTokenEnv": "ACME_TICKET_WORKER_TOKEN",
+    "allowedSubcommands": ["list", "get", "create"],
+    "confirmSubcommands": ["create"],
+    "delegation": {
+      "audience": "acme-internal-erp",
+      "scope": "openid profile acme.erp.read",
+      "requiredClientRole": "acme-employee",
+      "requireNumericUid": true
+    },
+    "skillDir": "/opt/acme/skills/acme-delegated-erp"
+  }
+]

@@ -1,0 +1,7 @@
+[project]
+name = "tugantry-markitdown-runtime"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "markitdown[docx,outlook,pdf,pptx,xls,xlsx]==0.1.6",
+]

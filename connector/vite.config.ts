@@ -1,0 +1,12 @@
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  root: ".",
+  base: "./",
+  server: { host: "127.0.0.1", port: 1420, strictPort: true },
+  build: {
+    outDir: "dist/renderer",
+    emptyOutDir: true,
+    rollupOptions: { input: "index.html" },
+  },
+});

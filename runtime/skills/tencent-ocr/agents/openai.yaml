@@ -1,0 +1,4 @@
+interface:
+  display_name: "腾讯云 OCR"
+  short_description: "识别工作区图片或 PDF 中的文字并返回结构化结果"
+  default_prompt: "Use $tencent-ocr to extract text from an image in the current workspace."

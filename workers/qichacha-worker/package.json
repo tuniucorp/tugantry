@@ -1,0 +1,8 @@
+{
+  "name": "tugantry-qichacha-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "qcc-agent-cli": "1.0.10"
+  }
+}

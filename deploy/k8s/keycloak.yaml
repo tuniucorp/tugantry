@@ -1,0 +1,439 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tugantry-keycloak-realm
+  namespace: tugantry
+data:
+  root-url: "https://tugantry.example.com"
+  redirect-url: "https://tugantry.example.com/api/v1/auth/callback"
+  kc-hostname: "https://tugantry.example.com/auth"
+  tugantry-realm.json.tmpl: |
+    {
+      "realm": "tugantry",
+      "enabled": true,
+      "displayName": "TuGantry SSO",
+      "sslRequired": "none",
+      "registrationAllowed": false,
+      "resetPasswordAllowed": false,
+      "rememberMe": true,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "roles": {
+        "realm": [
+          {
+            "name": "tugantry-user",
+            "description": "Standard TuGantry employee access"
+          },
+          {
+            "name": "tugantry-admin",
+            "description": "TuGantry platform administrator"
+          }
+        ]
+      },
+      "defaultRoles": [
+        "tugantry-user",
+        "offline_access",
+        "uma_authorization"
+      ],
+      "users": [
+        {
+          "username": "admin",
+          "enabled": true,
+          "emailVerified": true,
+          "email": "admin@tugantry.local",
+          "firstName": "TuGantry",
+          "lastName": "Admin",
+          "credentials": [
+            "__TUGANTRY_ADMIN_PASSWORD__"
+          ],
+          "realmRoles": [
+            "tugantry-user",
+            "tugantry-admin",
+            "offline_access"
+          ]
+        }
+      ],
+      "clients": [
+        {
+          "clientId": "tugantry",
+          "name": "TuGantry",
+          "enabled": true,
+          "protocol": "openid-connect",
+          "publicClient": false,
+          "secret": "__TUGANTRY_CLIENT_SECRET__",
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "rootUrl": "__TUGANTRY_ROOT_URL__",
+          "redirectUris": [
+            "__TUGANTRY_REDIRECT_URL__"
+          ],
+          "webOrigins": [
+            "+"
+          ],
+          "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "__TUGANTRY_POST_LOGOUT_URIS__"
+          },
+          "defaultClientScopes": [
+            "web-origins",
+            "acr",
+            "profile",
+            "roles",
+            "email",
+            "basic"
+          ],
+          "optionalClientScopes": [
+            "address",
+            "phone",
+            "offline_access",
+            "microprofile-jwt"
+          ],
+          "protocolMappers": [
+            {
+              "name": "realm-roles-id-token",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-usermodel-realm-role-mapper",
+              "consentRequired": false,
+              "config": {
+                "multivalued": "true",
+                "userinfo.token.claim": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "claim.name": "roles",
+                "jsonType.label": "String"
+              }
+            }
+          ]
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-keycloak
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tugantry-keycloak
+  template:
+    metadata:
+      labels:
+        app: tugantry-keycloak
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        fsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: init-db
+          image: postgres:16-alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              schema="${KC_DB_SCHEMA:-keycloak}"
+              case "$schema" in
+                *[!a-z0-9_]*|"")
+                  echo "Invalid KC_DB_SCHEMA: $schema" >&2
+                  exit 1
+                  ;;
+              esac
+              base_url="${DATABASE_URL%%\?*}"
+              query=""
+              if [ "$base_url" != "$DATABASE_URL" ]; then
+                query="?${DATABASE_URL#*\?}"
+              fi
+              for attempt in $(seq 1 45); do
+                if psql "${base_url}${query}" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS \"${schema}\";" >/dev/null 2>&1; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              psql "${base_url}${query}" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS \"${schema}\";"
+          env:
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-backend-secrets
+                  key: database-url
+            - name: KC_DB_SCHEMA
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: db-schema
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        - name: seed-kc-dirs
+          image: quay.io/keycloak/keycloak:26.1.4
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              cp -r /opt/keycloak/lib/quarkus/* /mnt/quarkus/
+              cp -r /opt/keycloak/conf/* /mnt/conf/
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: kc-quarkus
+              mountPath: /mnt/quarkus
+            - name: kc-conf
+              mountPath: /mnt/conf
+        - name: build-and-render-realm
+          image: quay.io/keycloak/keycloak:26.1.4
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              test -n "${OIDC_CLIENT_SECRET}"
+              test -n "${KC_INITIAL_USER_PASSWORD}"
+              test -n "${ROOT_URL}"
+              test -n "${REDIRECT_URL}"
+              mkdir -p /opt/keycloak/data/import
+              json_escape() {
+                printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+              }
+              secret_esc="$(json_escape "${OIDC_CLIENT_SECRET}")"
+              admin_pw_esc="$(json_escape "${KC_INITIAL_USER_PASSWORD}")"
+              root_url_esc="$(json_escape "${ROOT_URL}")"
+              redirect_url_esc="$(json_escape "${REDIRECT_URL}")"
+              while IFS= read -r line; do
+                case "$line" in
+                  *"__TUGANTRY_CLIENT_SECRET__"*)
+                    printf '          "secret": "%s",\n' "${secret_esc}"
+                    ;;
+                  *"__TUGANTRY_ADMIN_PASSWORD__"*)
+                    printf '            { "type": "password", "value": "%s", "temporary": false }\n' "${admin_pw_esc}"
+                    ;;
+                  *"__TUGANTRY_ROOT_URL__"*)
+                    printf '          "rootUrl": "%s",\n' "${root_url_esc}"
+                    ;;
+                  *"__TUGANTRY_REDIRECT_URL__"*)
+                    printf '            "%s"\n' "${redirect_url_esc}"
+                    ;;
+                  *"__TUGANTRY_POST_LOGOUT_URIS__"*)
+                    printf '            "post.logout.redirect.uris": "%s##%s/*"\n' "${root_url_esc}" "${root_url_esc}"
+                    ;;
+                  *)
+                    printf '%s\n' "$line"
+                    ;;
+                esac
+              done < /opt/keycloak/realm-template/tugantry-realm.json.tmpl > /opt/keycloak/data/import/tugantry-realm.json
+              exec /opt/keycloak/bin/kc.sh build
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_HTTP_RELATIVE_PATH
+              value: /auth
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_METRICS_ENABLED
+              value: "false"
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-oidc-secrets
+                  key: client-secret
+            - name: KC_INITIAL_USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: initial-admin-password
+            - name: ROOT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-keycloak-realm
+                  key: root-url
+            - name: REDIRECT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-keycloak-realm
+                  key: redirect-url
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+          volumeMounts:
+            - name: kc-quarkus
+              mountPath: /opt/keycloak/lib/quarkus
+            - name: kc-conf
+              mountPath: /opt/keycloak/conf
+            - name: kc-data
+              mountPath: /opt/keycloak/data
+            - name: kc-cache
+              mountPath: /opt/keycloak/.cache
+            - name: tmp
+              mountPath: /tmp
+            - name: realm-template
+              mountPath: /opt/keycloak/realm-template
+              readOnly: true
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.1.4
+          args: ["start", "--optimized", "--import-realm"]
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 9000
+              name: management
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: db-url
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: db-username
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: db-password
+            - name: KC_DB_SCHEMA
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: db-schema
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: admin-username
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-keycloak-secrets
+                  key: admin-password
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HTTP_RELATIVE_PATH
+              value: /auth
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HOSTNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-keycloak-realm
+                  key: kc-hostname
+            - name: KC_HOSTNAME_STRICT
+              value: "false"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_METRICS_ENABLED
+              value: "false"
+            - name: JAVA_OPTS_APPEND
+              value: "-XX:MaxRAMPercentage=70.0 -XX:InitialRAMPercentage=30.0"
+          startupProbe:
+            httpGet:
+              path: /auth/health/started
+              port: 9000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /auth/health/ready
+              port: 9000
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /auth/health/live
+              port: 9000
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: "1500m"
+              memory: 1536Mi
+          volumeMounts:
+            - name: kc-quarkus
+              mountPath: /opt/keycloak/lib/quarkus
+            - name: kc-conf
+              mountPath: /opt/keycloak/conf
+            - name: kc-data
+              mountPath: /opt/keycloak/data
+            - name: kc-cache
+              mountPath: /opt/keycloak/.cache
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: kc-quarkus
+          emptyDir: {}
+        - name: kc-conf
+          emptyDir: {}
+        - name: kc-data
+          emptyDir: {}
+        - name: kc-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: realm-template
+          configMap:
+            name: tugantry-keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-keycloak
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-keycloak
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http

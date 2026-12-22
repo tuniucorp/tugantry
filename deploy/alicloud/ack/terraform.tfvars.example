@@ -1,0 +1,105 @@
+# Copy to terraform.tfvars (gitignored) and customize for your environment.
+# Alibaba Cloud credentials should be passed via environment variables:
+#   export ALICLOUD_ACCESS_KEY="..."
+#   export ALICLOUD_SECRET_KEY="..."
+
+region      = "cn-shanghai"
+name_prefix = "tugantry-prod"
+
+# Availability & Compute Sizing (Terway ENIIP + 4 vCPU 16 GiB ECS nodes)
+az_count                           = 2
+node_instance_types                = ["ecs.g9i.xlarge", "ecs.g7nex.xlarge"]
+node_desired_replicas              = 3
+node_min_replicas                  = 3
+node_max_replicas                  = 10
+node_system_disk_category          = "cloud_essd"
+node_system_disk_performance_level = "PL0"
+node_system_disk_size_gb           = 100
+ebs_storage_type                   = "cloud_essd"
+ebs_performance_level              = "PL0"
+
+# Protection: keep true in production; flip to false before ./deploy.sh --destroy
+delete_protection_enabled = true
+
+# Object Storage & Database
+enable_oss_s3             = true
+oss_use_internal_endpoint = true
+enable_storage_lifecycle  = true
+enable_rds_postgresql     = false
+
+# Domain & Ingress (Apache APISIX + Alibaba Cloud CLB)
+# Optional: route external HTTP integrations via in-cluster APISIX egress with key-auth:
+# enable_apisix_egress     = true
+# Leave public_domain = "" to route directly by APISIX CLB IP; enable_self_signed_https = true
+# auto-generates a local Root CA + IP/DNS SAN TLS secret for quick HTTPS testing without ICP filing.
+public_domain            = "tugantry.example.com"
+# public_scheme          = "https"
+enable_self_signed_https = true
+enable_https_redirect    = true
+
+# SSO / OIDC Authentication
+# Option A (default): OIDC via bundled in-cluster Keycloak (/auth, schema=keycloak in PostgreSQL)
+auth_mode        = "oidc"
+enable_keycloak  = true
+# keycloak_image = "quay.io/keycloak/keycloak:26.1.4"
+# Option B (existing enterprise SSO): set oidc_issuer below to auto-skip bundled Keycloak
+# oidc_issuer        = "https://sso.example.com/realms/main"
+# oidc_client_id     = "tugantry"
+# oidc_client_secret = "replace-with-oidc-client-secret"
+# oidc_required_role = "tugantry-user"
+# oidc_admin_role    = "tugantry-admin"
+# oidc_admin_users   = "alice@example.com,bob"
+
+# In Mainland China, uncomment if Docker Hub / ghcr.io are slow when installing APISIX via Helm:
+# apisix_docker_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io"
+# apisix_image_tag       = "3.21.0-debian"
+# apisix_ghcr_registry   = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/ghcr.io"
+# postgres_image         = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/postgres:16-alpine"
+
+# Container Registry: either point to an external Harbor/GHCR OR enable managed Alibaba Cloud ACR Enterprise below
+enable_alicloud_cr = false
+# cr_instance_type             = "Economy"      # Economy (~45 CNY/mo), Basic (~564 CNY/mo), Standard, Advanced
+# cr_payment_type              = "Subscription" # ACR EE only supports prepaid Subscription
+# cr_subscription_period_months = 1
+# cr_namespace_name            = "tugantry"
+# cr_public_endpoint_enabled   = false       # Set true + ACL CIDRs to push images from Jenkins/outside VPC
+# cr_public_endpoint_acl_cidrs = ["203.0.113.10/32"]
+# cr_additional_repositories   = ["litellm", "filebrowser"]
+
+# Optional runtime brand customization (defaults to TuGantry for open-source deployments):
+# app_brand_name      = "TuGantry"
+# app_brand_eyebrow   = ""
+# app_brand_tagline   = ""
+# app_assistant_label = ""
+
+# Overridden automatically when enable_alicloud_cr = true (unless changed from ghcr.io/tugantry)
+image_registry             = "ghcr.io/tugantry"
+image_tag                  = "latest"
+enable_runtime_image_cache = true
+# image_pull_secret_name   = "harbor-pull-secret"
+
+# Optional modular sidecar workers (markitdown, chart, media, ocr-adapter, qichacha, gcx, video-index, xiaohongshu)
+# enable_workers       = true
+# worker_image_tag     = "" # defaults to image_tag
+# enable_video_library = true # requires enable_workers = true, enable_oss_s3 = true, and volc_asr_api_key
+# Optional external plugin extension overlay (e.g. a sibling enterprise extension repository deploy/k8s/):
+# extension_dir            = ""
+# extension_image_registry = ""
+# extension_image_tag      = ""
+
+# Independent LLM Provider (completely decoupled from Alibaba Cloud credentials)
+enable_litellm            = true
+litellm_upstream_model    = "deepseek/deepseek-chat"
+litellm_upstream_base_url = "https://api.deepseek.com/v1"
+# Override with a private ACR mirror if ghcr.io pulls slowly:
+# litellm_image           = "ghcr.io/berriai/litellm:v1.114.2"
+
+# To disable bundled LiteLLM and call DeepSeek or an external LiteLLM gateway directly:
+# enable_litellm              = false
+# llm_provider                = "deepseek" # or "litellm" / "openai-compatible"
+# llm_base_url                = "https://api.deepseek.com/v1"
+# allow_private_llm_endpoints = false
+
+llm_model  = "deepseek-flash"
+llm_models = "deepseek-flash"
+# Pass via TF_VAR_llm_api_key="sk-..." or edit/patch secret post-deploy without re-running Terraform

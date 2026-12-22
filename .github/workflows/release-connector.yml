@@ -1,0 +1,248 @@
+name: Release Connector Desktop
+
+on:
+  push:
+    tags:
+      - "connector-v*"
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release / image tag (defaults to v<connector-version> or latest)"
+        required: true
+        default: "latest"
+      registry_prefix:
+        description: "Optional OCI registry prefix (defaults to ghcr.io/<repo-owner>)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Create or update GitHub Release assets on workflow_dispatch"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch_label }})
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch_label: arm64
+            build_platform: darwin-arm64
+            rust_target: aarch64-apple-darwin
+            artifact_suffix: darwin-arm64.dmg
+          - arch_label: x64
+            build_platform: darwin-x64
+            rust_target: x86_64-apple-darwin
+            artifact_suffix: darwin-x64.dmg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: connector/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.0"
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install Connector Node dependencies
+        working-directory: connector
+        run: npm ci
+
+      - name: Vendor sidecars and run Connector tests
+        working-directory: connector
+        env:
+          CONNECTOR_BUILD_PLATFORM: ${{ matrix.build_platform }}
+        run: |
+          npm run vendor
+          npm run test:platform
+          npm run build
+          if [ "${{ matrix.build_platform }}" = "darwin-x64" ]; then
+            cargo test --locked --manifest-path src-tauri/Cargo.toml
+          else
+            cargo test --no-run --locked --target ${{ matrix.rust_target }} --manifest-path src-tauri/Cargo.toml
+          fi
+
+      - name: Build macOS DMG
+        working-directory: connector
+        env:
+          CONNECTOR_BUILD_PLATFORM: ${{ matrix.build_platform }}
+          CI: "true"
+        run: npm exec --no -- tauri build --target ${{ matrix.rust_target }} --bundles dmg
+
+      - name: Collect macOS installer artifact
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          ARTIFACT_SUFFIX: ${{ matrix.artifact_suffix }}
+        run: |
+          set -euo pipefail
+          version="$(node -e "console.log(JSON.parse(require('fs').readFileSync('connector/package.json','utf8')).version)")"
+          dmg="$(find "connector/src-tauri/target/${RUST_TARGET}/release/bundle/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)"
+          test -n "${dmg}"
+          mkdir -p out-connector
+          cp "${dmg}" "out-connector/TuGantry-Connector-${version}-${ARTIFACT_SUFFIX}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connector-${{ matrix.arch_label }}
+          path: out-connector/*.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (x64)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: connector/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.0"
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build and verify Windows NSIS installer
+        shell: pwsh
+        run: |
+          ./connector/scripts/build-windows.ps1 -SourceCommit "${{ github.sha }}"
+
+      - name: Collect Windows installer artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -e "console.log(JSON.parse(require('fs').readFileSync('connector/package.json','utf8')).version)")"
+          exe="$(find connector/.build -maxdepth 4 -path '*/delivery/*-setup.exe' | head -n 1)"
+          test -n "${exe}"
+          mkdir -p out-connector
+          cp "${exe}" "out-connector/TuGantry-Connector-${version}-win-x64-setup.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connector-win-x64
+          path: out-connector/*.exe
+          if-no-files-found: error
+
+  publish-downloads-image:
+    name: Package & Push Connector Downloads Image
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: connector/dist-installers
+          merge-multiple: true
+
+      - name: Generate manifest.json and SHA256SUMS.txt
+        working-directory: connector/dist-installers
+        run: |
+          set -euo pipefail
+          version="$(node -e "console.log(JSON.parse(require('fs').readFileSync('../package.json','utf8')).version)")"
+          sha256sum *.dmg *.exe > SHA256SUMS.txt
+          node - <<'EOF'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const version = JSON.parse(fs.readFileSync("../package.json", "utf8")).version;
+          const basePath = "/downloads/connector";
+          const entries = fs.readdirSync(".").filter((n) => n.endsWith(".dmg") || n.endsWith(".exe")).sort();
+          const files = entries.map((name) => {
+            const buf = fs.readFileSync(name);
+            const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+            const lower = name.toLowerCase();
+            let platform = "";
+            if (lower.endsWith(".dmg") && (lower.includes("arm64") || lower.includes("aarch64"))) platform = "darwin-arm64";
+            else if (lower.endsWith(".dmg") && (lower.includes("x64") || lower.includes("x86_64"))) platform = "darwin-x64";
+            else if (lower.endsWith(".exe")) platform = "win32-x64";
+            return { name, platform, sizeBytes: buf.length, sha256, href: `${basePath}/${name}` };
+          });
+          const byPlatform = (p) => files.find((f) => f.platform === p)?.href || "";
+          const manifest = {
+            version,
+            macArm64Url: byPlatform("darwin-arm64"),
+            macX64Url: byPlatform("darwin-x64"),
+            winX64Url: byPlatform("win32-x64"),
+            files,
+          };
+          fs.writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+          EOF
+
+      - name: Resolve registry prefix and tag
+        id: meta
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          INPUT_PREFIX: ${{ inputs.registry_prefix }}
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          owner_lower="$(printf '%s' "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          input_prefix="$(printf '%s' "${INPUT_PREFIX}" | tr -d '[:space:]')"
+          prefix="${input_prefix:-ghcr.io/${owner_lower}}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            tag="$(printf '%s' "${INPUT_TAG}" | tr -d '[:space:]')"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          echo "prefix=${prefix}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: connector
+          file: connector/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.prefix }}/tugantry-connector-downloads:${{ steps.meta.outputs.tag }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') || inputs.publish_release
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          body: |
+            ## TuGantry Connector Desktop Installers
+
+            These open-source installers are **unsigned builds** generated directly from source by GitHub Actions, accompanied by `SHA256SUMS.txt` and `manifest.json`. Users or organizations who require commercial code signing can verify checksums or self-sign/notarize from `connector/`.
+
+            ### First-Run Instructions
+            - **macOS (`*.dmg`)**: Drag `TuGantry Connector.app` to `/Applications`, then allow it in **System Settings → Privacy & Security → Open Anyway**, or run:
+              `xattr -dr com.apple.quarantine "/Applications/TuGantry Connector.app"`
+            - **Windows (`*-setup.exe`)**: Verify against `SHA256SUMS.txt`, then click **More info → Run anyway** if SmartScreen prompts.
+            - **Self-signed / Bare-IP Servers**: Download `tugantry-ca.crt` from the Web UI (`Skills → Local Computer`) and import it inside TuGantry Connector.
+          files: |
+            connector/dist-installers/*.dmg
+            connector/dist-installers/*.exe
+            connector/dist-installers/manifest.json
+            connector/dist-installers/SHA256SUMS.txt

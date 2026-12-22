@@ -1,0 +1,84 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TuGantry Employee Automation API",
+    "version": "1.0.0",
+    "description": "VAT/local employee-scoped API. Production intentionally returns 404. All resources are rebound to the authenticated token subject."
+  },
+  "servers": [{"url": "/api/v1/automation"}],
+  "security": [{"bearerAuth": []}],
+  "paths": {
+    "/capabilities": {"get": {"operationId": "getCapabilities", "responses": {"200": {"description": "Supported capabilities"}}}},
+    "/openapi.json": {"get": {"operationId": "getOpenAPISpec", "responses": {"200": {"description": "This document"}}}},
+    "/runtime": {"get": {"operationId": "getRuntime", "responses": {"200": {"description": "Runtime status"}}}},
+    "/runtime/warm": {"post": {"operationId": "warmRuntime", "responses": {"200": {"description": "Runtime ready"}, "202": {"description": "Runtime warming"}}}},
+    "/projects": {
+      "get": {"operationId": "listProjects", "responses": {"200": {"description": "Projects and tasks"}}},
+      "post": {"operationId": "createProject", "parameters": [{"$ref": "#/components/parameters/IdempotencyKey"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateProject"}}}}, "responses": {"201": {"description": "Created"}}}
+    },
+    "/projects/{projectID}": {"patch": {"operationId": "renameProject", "parameters": [{"$ref": "#/components/parameters/ProjectID"}], "responses": {"200": {"description": "Renamed"}}}},
+    "/projects/{projectID}/archive": {"post": {"operationId": "archiveProject", "parameters": [{"$ref": "#/components/parameters/ProjectID"}], "responses": {"200": {"description": "Archived"}}}},
+    "/projects/{projectID}/tasks": {"post": {"operationId": "createTask", "parameters": [{"$ref": "#/components/parameters/ProjectID"}, {"$ref": "#/components/parameters/IdempotencyKey"}], "responses": {"201": {"description": "Created"}}}},
+    "/tasks/{taskID}": {"patch": {"operationId": "renameTask", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Renamed"}}}},
+    "/tasks/{taskID}/archive": {"post": {"operationId": "archiveTask", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Archived"}}}},
+    "/archives": {"get": {"operationId": "listArchives", "responses": {"200": {"description": "Archived projects and tasks"}}}},
+    "/archived-tasks/{taskID}/restore": {"post": {"operationId": "restoreTask", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Restored"}}}},
+    "/archived-tasks/{taskID}": {"delete": {"operationId": "deleteArchivedTask", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"204": {"description": "Deleted"}}}},
+    "/archived-projects/{projectID}/restore": {"post": {"operationId": "restoreProject", "parameters": [{"$ref": "#/components/parameters/ProjectID"}], "responses": {"200": {"description": "Restored"}}}},
+    "/archived-projects/{projectID}": {"delete": {"operationId": "deleteArchivedProject", "parameters": [{"$ref": "#/components/parameters/ProjectID"}], "responses": {"204": {"description": "Deleted"}}}},
+    "/tasks/{taskID}/history": {"get": {"operationId": "getTaskHistory", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"name": "limit", "in": "query", "schema": {"type": "integer", "enum": [6]}}, {"name": "before", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "History page, at most six turns and 100 KiB"}}}},
+    "/tasks/{taskID}/turns": {"post": {"operationId": "startTurn", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TurnRequest"}}}}, "responses": {"200": {"description": "SSE event stream", "content": {"text/event-stream": {"schema": {"type": "string"}}}}}}},
+    "/tasks/{taskID}/active-run": {"get": {"operationId": "getActiveRun", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Active run or idle state"}}}},
+    "/tasks/{taskID}/runs/{runID}/events": {"get": {"operationId": "resumeRunEvents", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/RunID"}, {"name": "after", "in": "query", "schema": {"type": "integer", "format": "int64"}}], "responses": {"200": {"description": "Resumable SSE event stream"}}}},
+    "/tasks/{taskID}/runs/{runID}/cancel": {"post": {"operationId": "cancelRun", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/RunID"}], "responses": {"200": {"description": "Cancellation result"}}}},
+    "/tasks/{taskID}/queue": {
+      "get": {"operationId": "getQueue", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Queue snapshot"}}},
+      "post": {"operationId": "enqueueTurn", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/IdempotencyKey"}], "responses": {"202": {"description": "Queued"}}}
+    },
+    "/tasks/{taskID}/queue/events": {"get": {"operationId": "watchQueueEvents", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "SSE queue and background wakeup snapshot stream", "content": {"text/event-stream": {"schema": {"type": "string"}}}}}}},
+    "/tasks/{taskID}/background-tasks": {"get": {"operationId": "listBackgroundTasks", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"name": "all", "in": "query", "schema": {"type": "boolean"}}], "responses": {"200": {"description": "Task wakeup timers and auto-wakeup budget"}}}},
+    "/tasks/{taskID}/wakeup-timers/{timerID}": {"delete": {"operationId": "cancelWakeupTimer", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/TimerID"}], "responses": {"204": {"description": "Cancelled"}}}},
+    "/tasks/{taskID}/queue/order": {"put": {"operationId": "reorderQueue", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"204": {"description": "Reordered"}}}},
+    "/tasks/{taskID}/queue/{queueID}": {"delete": {"operationId": "cancelQueueItem", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/QueueID"}], "responses": {"204": {"description": "Cancelled"}}}},
+    "/tasks/{taskID}/guidance/{queueID}": {"post": {"operationId": "steerQueueItem", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/QueueID"}], "responses": {"200": {"description": "Guidance accepted"}}}},
+    "/tasks/{taskID}/attachment-policy": {"get": {"operationId": "getAttachmentPolicy", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "附件有效策略；能力未确认时仍可使用原上传流程"}}}},
+    "/tasks/{taskID}/attachments": {"post": {"operationId": "uploadAttachment", "description": "默认保留原规则。确认当前扩容策略（策略 4）后可携带 X-TuGantry-Attachment-Policy: 2：最多 10 个、文档 50 MiB、图片 15 MiB，单次请求体最大 51 MiB。能力变更时原规则内请求仍可上传。", "parameters": [{"name": "X-TuGantry-Attachment-Policy", "in": "header", "required": false, "schema": {"type": "string", "enum": ["2"]}},{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/IdempotencyKey"}], "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file"], "properties": {"file": {"type": "string", "format": "binary"}}}}}}, "responses": {"201": {"description": "Uploaded"}}}},
+    "/tasks/{taskID}/attachments/{attachmentID}": {
+      "get": {"operationId": "getAttachment", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/AttachmentID"}], "responses": {"200": {"description": "Image content"}}},
+      "delete": {"operationId": "deleteAttachment", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"$ref": "#/components/parameters/AttachmentID"}], "responses": {"204": {"description": "Deleted"}}}
+    },
+    "/tasks/{taskID}/charts/{chartID}": {"get": {"operationId": "getChart", "parameters": [{"$ref": "#/components/parameters/TaskID"}, {"name": "chartID", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "PNG or ECharts JSON"}}}},
+    "/skills": {"get": {"operationId": "listSkills", "parameters": [{"name": "modelId", "in": "query", "required": false, "schema": {"type": "string"}}], "responses": {"200": {"description": "Runtime skill catalog"}, "400": {"description": "Invalid modelId"}}}},
+    "/skills/{skillID}": {"put": {"operationId": "setSkill", "parameters": [{"name": "skillID", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Skill setting"}}}},
+    "/scheduled-tasks": {
+      "get": {"operationId": "listSchedules", "responses": {"200": {"description": "Schedules"}}},
+      "post": {"operationId": "prepareSchedule", "description": "准备周期（cron）或一次性（runAt）定时任务；cron 与 runAt 二选一互斥。", "parameters": [{"$ref": "#/components/parameters/IdempotencyKey"}], "responses": {"200": {"description": "Schedule confirmation prepared"}}}
+    },
+    "/scheduled-tasks/{scheduleID}/runs": {"get": {"operationId": "listScheduleRuns", "parameters": [{"name": "scheduleID", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}], "responses": {"200": {"description": "Schedule runs"}}}},
+    "/scheduled-tasks/{scheduleID}/{action}": {"post": {"operationId": "prepareScheduleAction", "parameters": [{"name": "scheduleID", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "action", "in": "path", "required": true, "schema": {"type": "string", "enum": ["pause", "resume", "delete"]}}], "responses": {"200": {"description": "Confirmation prepared"}}}},
+    "/confirmations": {"get": {"operationId": "listConfirmations", "responses": {"200": {"description": "Pending confirmations"}}}},
+    "/confirmations/{confirmationKey}": {"post": {"operationId": "decideConfirmation", "parameters": [{"name": "confirmationKey", "in": "path", "required": true, "schema": {"type": "string"}}], "responses": {"200": {"description": "Decision result"}}}},
+    "/shared-tasks": {"get": {"operationId": "listSharedTasks", "responses": {"200": {"description": "Shared tasks visible to current employee"}}}},
+    "/shared-task-updates": {"get": {"operationId": "listSharedTaskUpdates", "responses": {"200": {"description": "Shared task updates"}}}},
+    "/tasks/{taskID}/participants": {"get": {"operationId": "listParticipants", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Participants"}}}},
+    "/tasks/{taskID}/members": {"get": {"operationId": "listMembers", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Members"}}}},
+    "/tasks/{taskID}/dingtalk-binding": {"get": {"operationId": "getDingTalkBinding", "parameters": [{"$ref": "#/components/parameters/TaskID"}], "responses": {"200": {"description": "Binding status"}}}}
+  },
+  "components": {
+    "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "TuGantry personal automation token"}},
+    "parameters": {
+      "ProjectID": {"name": "projectID", "in": "path", "required": true, "schema": {"type": "string"}},
+      "TaskID": {"name": "taskID", "in": "path", "required": true, "schema": {"type": "string"}},
+      "RunID": {"name": "runID", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+      "QueueID": {"name": "queueID", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+      "TimerID": {"name": "timerID", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+      "AttachmentID": {"name": "attachmentID", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+      "IdempotencyKey": {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 8, "maxLength": 128}}
+    },
+    "schemas": {
+      "CreateProject": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "giteaOwner": {"type": "string"}, "giteaRepository": {"type": "string"}, "repositoryUrl": {"type": "string"}}},
+      "TurnRequest": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}, "replaceLatest": {"type": "boolean"}, "attachmentIds": {"type": "array", "maxItems": 20, "items": {"type": "string"}}, "runId": {"type": "string"}, "after": {"type": "integer", "format": "int64"}}},
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}, "requiredScope": {"type": "string"}}}
+    }
+  }
+}

@@ -1,0 +1,30 @@
+diff --git a/cli/src/native/element.rs b/cli/src/native/element.rs
+--- a/cli/src/native/element.rs
++++ b/cli/src/native/element.rs
+@@ -303,4 +303,17 @@
+     iframe_sessions: &HashMap<String, String>,
+ ) -> Result<(f64, f64, String), String> {
++    resolve_element_center_with_ref_scroll(client, session_id, ref_map, selector_or_ref, iframe_sessions, true).await
++}
++
++// The scoped option scan already positioned the row before binding it. Scrolling
++// that retained reference can replace it during virtual-list rendering.
++pub(super) async fn resolve_element_center_with_ref_scroll(
++    client: &CdpClient,
++    session_id: &str,
++    ref_map: &RefMap,
++    selector_or_ref: &str,
++    iframe_sessions: &HashMap<String, String>,
++    scroll_ref: bool,
++) -> Result<(f64, f64, String), String> {
+     if let Some(ref_id) = parse_ref(selector_or_ref) {
+         let entry = ref_map
+@@ -313,5 +326,7 @@
+         let (backend_node_id, object_id) =
+             resolve_bound_ref(client, effective_session_id, entry).await?;
+-        scroll_node_into_view(client, effective_session_id, backend_node_id).await;
++        if scroll_ref {
++            scroll_node_into_view(client, effective_session_id, backend_node_id).await;
++        }
+         let result: Result<DomGetBoxModelResult, String> = client
+             .send_command_typed(

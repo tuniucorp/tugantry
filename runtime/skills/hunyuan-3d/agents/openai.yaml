@@ -1,0 +1,4 @@
+interface:
+  display_name: "混元生 3D"
+  short_description: "经确认把文字或图片生成 3D 模型"
+  default_prompt: "Use $hunyuan-3d to prepare a confirmed Tencent Hunyuan text-to-3D or image-to-3D generation request."

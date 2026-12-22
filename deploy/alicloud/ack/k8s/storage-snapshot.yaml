@@ -1,0 +1,7 @@
+# Optional CSI VolumeSnapshotClass for cold-PVC archiving with tugantry-storage-controller.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: tugantry-essd-snapshot
+driver: diskplugin.csi.alibabacloud.com
+deletionPolicy: Retain

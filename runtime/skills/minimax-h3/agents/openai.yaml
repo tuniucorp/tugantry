@@ -1,0 +1,4 @@
+interface:
+  display_name: "MiniMax H3"
+  short_description: "通过安全受控接口生成图片与 MiniMax 海螺 2.3 视频内容"
+  default_prompt: "Use $minimax-h3 to prepare a confirmed MiniMax image or MiniMax H3 V2 video generation request."
