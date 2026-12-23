@@ -14,6 +14,8 @@
 
 > **由 Coding Agent 全程构建**：整个代码库全部由 **Coding Agent** 完成，没有人工手写代码。我们也同样推荐你在**部署** TuGantry 时直接使用 Agent 来进行部署，在需要**修改或二次定制**代码时也完全可以直接用 Agent 来修改。
 
+![TuGantry 工作台首页](docs/images/home.png)
+
 ---
 
 ## 设计理念与架构选型
