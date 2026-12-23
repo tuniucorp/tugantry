@@ -1,6 +1,7 @@
 package org.tugantry.app
 
 import android.content.Context
+import androidx.core.content.edit
 
 internal class ServerConfigStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("tugantry_server", Context.MODE_PRIVATE)
@@ -28,14 +29,14 @@ internal class ServerConfigStore(context: Context) {
             ServerUrls.normalizeFingerprint(profile.pinnedCertSha256)
                 ?: throw IllegalArgumentException("invalid_pinned_cert")
         }
-        prefs.edit()
-            .putString("server_origin", origin)
-            .putString("sso_origin", if (sso == origin) "" else sso)
-            .putString("pinned_cert_sha256", pin)
-            .apply()
+        prefs.edit {
+            putString("server_origin", origin)
+            putString("sso_origin", if (sso == origin) "" else sso)
+            putString("pinned_cert_sha256", pin)
+        }
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
 }

@@ -53,7 +53,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.activity:activity:1.13.0")
+    implementation("androidx.activity:activity:1.13.1")
     // Core 1.19.1 requires compileSdk 37 / AGP 9.1; keep the SDK 36 compatible release.
     //noinspection GradleDependency
     implementation("androidx.core:core:1.18.0")

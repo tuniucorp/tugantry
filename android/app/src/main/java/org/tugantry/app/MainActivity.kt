@@ -42,6 +42,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import androidx.core.view.isVisible
 import java.io.ByteArrayInputStream
 import java.util.concurrent.Executors
 
@@ -215,7 +216,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    setupPanel.visibility == View.VISIBLE -> {
+                    setupPanel.isVisible -> {
                         if (activeProfile != null) hideSetup() else moveTaskToBack(true)
                     }
                     filePanel != null -> closeFiles()

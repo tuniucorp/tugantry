@@ -6,6 +6,10 @@
     </issue>
     <!-- targetSdk 36 is pinned alongside compileSdk 36 and AGP 8.13.2 per android/AGENTS.md. -->
     <issue id="OldTargetApi">
-        <ignore regexp=".*app/build\.gradle\.kts$" />
+        <ignore regexp="(?:^|.*/)build\.gradle\.kts$" />
+    </issue>
+    <!-- Self-hosted deployments allow user-installed enterprise CAs (cleartext remains disabled). -->
+    <issue id="AcceptsUserCertificates">
+        <ignore regexp=".*network_security_config\.xml$" />
     </issue>
 </lint>

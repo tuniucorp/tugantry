@@ -1,5 +1,6 @@
 package org.tugantry.app
 
+import android.annotation.SuppressLint
 import android.net.http.SslError
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -47,6 +48,8 @@ internal object TlsPinning {
         return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
+    // Enforces user-confirmed leaf SHA-256 pinning and falls back to systemTm validation.
+    @SuppressLint("CustomX509TrustManager")
     fun applyPinIfConfigured(connection: HttpURLConnection, profile: ServerProfile, targetUrl: String) {
         if (connection !is HttpsURLConnection || profile.pinnedCertSha256.isBlank()) return
         if (!NavigationPolicy.isWorkspace(profile, targetUrl)) return
@@ -151,6 +154,8 @@ internal object TlsPinning {
         }
     }
 
+    // Captures the peer leaf for user confirmation while still validating through systemTm.
+    @SuppressLint("CustomX509TrustManager")
     private fun peekUntrustedCertificate(host: String, port: Int): ProbeOutcome {
         val captured = AtomicReference<X509Certificate?>(null)
         val systemTm = systemTrustManager()
