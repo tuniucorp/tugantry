@@ -14,6 +14,8 @@ TuGantry has been deployed and running in Tuniu's production environment with so
 
 > **Built Entirely by Coding Agents**: The entire codebase was developed end-to-end by **Coding Agents**, with no hand-written code. We also recommend using Agents both when **deploying** TuGantry and when **modifying or customizing** the codebase.
 
+![TuGantry Workbench Home](docs/images/home.png)
+
 ---
 
 ## Design Philosophy & Architecture Choices
