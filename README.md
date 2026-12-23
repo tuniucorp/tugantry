@@ -1,5 +1,11 @@
 # TuGantry
 
+[![CI](https://github.com/tuniucorp/tugantry/actions/workflows/ci.yml/badge.svg)](https://github.com/tuniucorp/tugantry/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tuniucorp/tugantry?style=flat&color=blue)](https://github.com/tuniucorp/tugantry/releases)
+[![License](https://img.shields.io/github/license/tuniucorp/tugantry?style=flat&color=0b6b47)](LICENSE)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-Multi--Tenant-326CE5?style=flat&logo=kubernetes&logoColor=white)](docs/kubernetes-deployment.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-0b6b47?style=flat)](CONTRIBUTING.md)
+
 **简体中文** | [English](README.en.md)
 
 **TuGantry** 是一个面向企业和团队自托管的开放可扩展智能体工作台（Agent Workbench）。每个用户任务都在隔离的 Agent Runtime 工作区中执行，控制面后端统一托管凭证、模型路由、Git 协作、自动化 API 与插件权限边界。

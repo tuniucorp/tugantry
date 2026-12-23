@@ -1,5 +1,11 @@
 # TuGantry
 
+[![CI](https://github.com/tuniucorp/tugantry/actions/workflows/ci.yml/badge.svg)](https://github.com/tuniucorp/tugantry/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tuniucorp/tugantry?style=flat&color=blue)](https://github.com/tuniucorp/tugantry/releases)
+[![License](https://img.shields.io/github/license/tuniucorp/tugantry?style=flat&color=0b6b47)](LICENSE)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-Multi--Tenant-326CE5?style=flat&logo=kubernetes&logoColor=white)](docs/en/kubernetes-deployment.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-0b6b47?style=flat)](CONTRIBUTING.en.md)
+
 [简体中文](README.md) | **English**
 
 **TuGantry** is an open, self-hosted, extensible Agent Workbench for teams and enterprises. Every user task executes inside an isolated Agent Runtime workspace, while the control-plane backend manages credentials, model routing, Git workflows, the Automation API, and plugin trust boundaries.
