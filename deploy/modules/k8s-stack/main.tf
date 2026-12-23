@@ -52,6 +52,12 @@ resource "random_password" "litellm_master_key" {
   special = false
 }
 
+resource "random_password" "litellm_salt_key" {
+  count   = var.enable_litellm ? 1 : 0
+  length  = 40
+  special = false
+}
+
 resource "random_password" "apisix_egress_key" {
   count   = (local.apisix_enabled && var.enable_apisix_egress) ? 1 : 0
   length  = 48
@@ -121,6 +127,7 @@ locals {
   effective_litellm_master_key = var.enable_litellm ? (
     trimspace(var.litellm_master_key) != "" ? trimspace(var.litellm_master_key) : "sk-${random_password.litellm_master_key[0].result}"
   ) : trimspace(var.litellm_admin_key)
+  effective_litellm_salt_key = var.enable_litellm ? random_password.litellm_salt_key[0].result : ""
   litellm_database_url_effective = (
     length(regexall("\\?", local.database_url_effective)) > 0
     ? "${local.database_url_effective}&schema=${var.litellm_db_schema}"
@@ -354,6 +361,7 @@ locals {
       LLM_MODEL                         = var.llm_model
       LITELLM_MODELS                    = var.llm_models
       LITELLM_USER_PREFIX               = var.litellm_user_prefix
+      LITELLM_MANAGE_MODELS             = var.enable_litellm ? "true" : "false"
       ALLOW_PRIVATE_LLM_ENDPOINTS       = local.effective_allow_private_llm_endpoints ? "true" : "false"
       PG_RELAX_SSL                      = var.pg_relax_ssl
       PI_RUNTIME_IMAGE                  = "${local.effective_image_registry}/tugantry-runtime-pi:${var.image_tag}"
@@ -539,6 +547,7 @@ locals {
             "master-key" = local.effective_litellm_master_key
           },
           var.enable_litellm ? {
+            "salt-key"          = local.effective_litellm_salt_key
             "database-url"      = local.litellm_database_url_effective
             "upstream-model"    = var.litellm_upstream_model
             "upstream-base-url" = var.litellm_upstream_base_url

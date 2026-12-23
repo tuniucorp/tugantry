@@ -31,7 +31,7 @@
 1. **本地工具**：`tofu`（OpenTofu `>= 1.6`）或 `terraform`（`>= 1.5`）、`kubectl`、`python3`（叠加 `--extension-dir` 时需 `PyYAML`）、`openssl`（当 `enable_self_signed_https = true`），以及（`install_apisix_helm = true` 时）`helm`。
 2. **阿里云 RAM 凭证**：具备 VPC、NAT、EIP、ECS、CS（ACK）、SLB/CLB、OSS、RAM 子账号与策略权限；启用 RDS 或 ACR 企业版时还需对应 RDS / CR 权限，且账号需预先授权 ACK 服务角色（`AliyunCSClusterRole`、`AliyunCSDefaultRole`、`AliyunCSManagedCsi*`、`AliyunCSManagedNetworkRole`）以及节点池所需的 OOS 生命周期钩子角色（`AliyunOOSLifecycleHook4CSRole`，受信主体 `oos.aliyuncs.com` 绑定系统策略 `AliyunOOSLifecycleHook4CSRolePolicy`）。
 3. **容器镜像**：按 [Jenkins 发布指南](../../jenkins/README.md) 通过 Jenkins Kaniko（或其它 CI）把核心平台与 Worker 镜像推送至已有 Harbor、GHCR 或本模板自动创建的阿里云 ACR 企业版。
-4. **独立大模型 API Key**：初始化阶段允许暂不填写（先拉通集群与平台服务），部署完成后随时通过 `TF_VAR_llm_api_key` 或 `kubectl patch secret` 注入。
+4. **独立大模型 API Key**：初始化阶段允许不填写（默认内置 `tugantry-litellm` 已启用数据库模型存储，部署完成后可通过 Web 首次 Onboarding 引导配置），也可随时通过 `TF_VAR_llm_api_key` 预先注入。
 
 ---
 

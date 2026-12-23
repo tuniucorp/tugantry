@@ -29,6 +29,7 @@ data:
   LLM_MODEL: "deepseek-flash"
   LITELLM_MODELS: "deepseek-flash"
   LITELLM_USER_PREFIX: "tugantry"
+  LITELLM_MANAGE_MODELS: "true"
   ALLOW_PRIVATE_LLM_ENDPOINTS: "true"
   # External HTTP integrations (Zhihu, MiniMax, Hunyuan 3D, Tencent Web Search, Volcengine Ark) default to HTTPS upstream URLs.
   # Set ALLOW_PRIVATE_INTEGRATION_ENDPOINTS="true" and override *_BASE_URL when routing through an in-cluster APISIX egress gateway (see apisix-egress.example.yaml):

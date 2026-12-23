@@ -31,7 +31,7 @@ This template provisions a **production-grade Volcengine Kubernetes Engine (VKE)
 1. **CLI Tools**: `terraform` (`>= 1.5`) or `tofu` (`OpenTofu`), `kubectl`, and optionally `helm` (`install_apisix_helm = true`).
 2. **Volcengine IAM Credentials**: A Volcengine `AccessKey ID` and `SecretAccessKey` permitted to create VPC, ECS/VKE, NAT/EIP/CLB, TOS, IAM sub-users/policies, and (when enabled) RDS PostgreSQL or Container Registry (CR).
 3. **Container Images**: Build and push the platform images (`tugantry-backend`, `tugantry-frontend`, `tugantry-runtime-pi`, `tugantry-runtime-codex`, `tugantry-browser`) to your existing Harbor, GHCR, or an optional Volcengine CR instance enabled via `enable_volcengine_cr = true` — see [Kubernetes Guide](../../../docs/en/kubernetes-deployment.md) or use the K8s/Kaniko pipeline in [Jenkins Guide](../../jenkins/README.en.md).
-4. **Independent LLM API Key**: Used by bundled `tugantry-litellm` (`tugantry-litellm-secrets`) by default—or by `tugantry-backend` (`tugantry-model-secrets`) when `enable_litellm = false`. Pass via `TF_VAR_llm_api_key` or fill `generated/k8s/secret.yaml` in split mode.
+4. **Independent LLM API Key (Supports Web Onboarding)**: Bundled `tugantry-litellm` runs with `store_model_in_db: true` by default—if `TF_VAR_llm_api_key` is omitted during initial deployment, Web UI Onboarding lets the admin configure a DeepSeek / OpenAI-compatible key on first visit; or pre-seed via `TF_VAR_llm_api_key` (into `tugantry-litellm-secrets`, or `tugantry-model-secrets` when `enable_litellm = false`).
 
 ---
 

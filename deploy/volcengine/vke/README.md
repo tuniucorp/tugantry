@@ -31,7 +31,7 @@
 1. **本地工具**：`terraform`（`>= 1.5`）或 `tofu`（OpenTofu）、`kubectl`，以及（当 `install_apisix_helm = true` 时）`helm`。
 2. **火山云 IAM 凭证**：具备 VPC、ECS/VKE、NAT/EIP/CLB、TOS、IAM 子账号与策略管理权限（开启 `enable_rds_postgresql = true` 或 `enable_volcengine_cr = true` 时还需对应 RDS / CR 权限）。
 3. **容器镜像**：按 [Kubernetes 多租户部署指南](../../../docs/kubernetes-deployment.md) 构建并推送镜像至已有 Harbor、GHCR，或在本模板中设置 `enable_volcengine_cr = true` 自动创建并接入火山引擎容器镜像服务（CR）；如需通过 Jenkins（Kaniko）远程构建推送，可直接复用根目录 [Jenkinsfile](../../../Jenkinsfile) 与 [Jenkins 发布指南](../../jenkins/README.md)。
-4. **独立大模型 API Key**：默认用于内置 `tugantry-litellm`（注入 `tugantry-litellm-secrets`）；当设 `enable_litellm = false` 时改用于 `tugantry-model-secrets`。可通过 `TF_VAR_llm_api_key` 传入，或在分步模式下手动编辑 `generated/k8s/secret.yaml`。
+4. **独立大模型 API Key（支持 Web 首次引导配置）**：默认内置 `tugantry-litellm` 已启用数据库模型存储（`store_model_in_db: true`）。若部署时暂不传入 `TF_VAR_llm_api_key`，首次访问 Web 端会直接弹出 Onboarding 引导管理员配置 DeepSeek / 兼容模型 Key；也可通过 `TF_VAR_llm_api_key` 预先注入 `tugantry-litellm-secrets`（或在 `enable_litellm = false` 时注入 `tugantry-model-secrets`）。
 
 ---
 

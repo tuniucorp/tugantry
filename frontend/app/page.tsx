@@ -568,7 +568,7 @@ class TerminalTaskRunError extends Error {
 }
 
 const LLM_PROVIDER_OPTIONS: Array<{ value: string; label: string; badge?: string; description: string }> = [
-  { value: "deepseek", label: "DeepSeek", badge: "默认推荐", description: "直连 DeepSeek 官方 API（deepseek-chat / deepseek-reasoner）" },
+  { value: "deepseek", label: "DeepSeek", badge: "默认推荐", description: "DeepSeek API（deepseek-flash / deepseek-chat / deepseek-reasoner）" },
   { value: "litellm", label: "LiteLLM Gateway", description: "对接自建或团队统一 LiteLLM 网关" },
   { value: "openai-compatible", label: "OpenAI 兼容接口", description: "OneAPI、Ollama、vLLM 等兼容端点" },
 ];
@@ -1578,13 +1578,8 @@ export default function Home() {
         activeAuthMode = effectiveMode;
         setAuthMode(effectiveMode);
       }
-      setIsAdmin(data.isAdmin === true);
-      setRuntimeStatus({ state: "creating", progress: 5 });
-      setName(data.displayName || "同事");
-      setUsername(data.username || "");
-      setFileBrowserEnabled(data.fileBrowserEnabled === true);
-      setAsrEnabled(data.asrEnabled === true);
-      await initializeRuntime();
+      setAuthMode(effectiveMode || "");
+      await enterAuthenticatedWorkspace(data);
     })().catch((e: Error) => { setHistoryLoading(false); setError(e.message); });
   }, []);
 
@@ -2729,12 +2724,7 @@ export default function Home() {
       setIsAdmin(me.isAdmin === true);
       setAuthNeedsSetup(false);
       setAuthPassword("");
-      setRuntimeStatus({ state: "creating", progress: 5 });
-      setName(me.displayName || "同事");
-      setUsername(me.username || "");
-      setFileBrowserEnabled(me.fileBrowserEnabled === true);
-      setAsrEnabled(me.asrEnabled === true);
-      await initializeRuntime();
+      await enterAuthenticatedWorkspace(me);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "登录失败，请稍后重试。");
     } finally {
@@ -3253,9 +3243,56 @@ export default function Home() {
     setLlmApiKeyDraft("");
   }
 
+  async function enterAuthenticatedWorkspace(data: {
+    isAdmin?: boolean;
+    displayName?: string;
+    username?: string;
+    fileBrowserEnabled?: boolean;
+    asrEnabled?: boolean;
+  }) {
+    setIsAdmin(data.isAdmin === true);
+    setName(data.displayName || "同事");
+    setUsername(data.username || "");
+    setFileBrowserEnabled(data.fileBrowserEnabled === true);
+    setAsrEnabled(data.asrEnabled === true);
+    let preflightLlm: SystemLLMSettings | null = null;
+    try {
+      const llmResponse = await authenticatedFetch("/api/v1/settings/llm", { credentials: "include", cache: "no-store" });
+      if (llmResponse.ok) {
+        preflightLlm = await llmResponse.json() as SystemLLMSettings;
+        applyLlmSettingsResponse(preflightLlm);
+      }
+    } catch { /* Fall back to initializeRuntime and let initial control data load LLM settings. */ }
+    if (preflightLlm && preflightLlm.configured === false) {
+      setHistoryLoading(false);
+      return;
+    }
+    setRuntimeStatus({ state: "creating", progress: 5 });
+    await initializeRuntime();
+  }
+
+  async function recheckOnboardingLLM() {
+    if (llmSaving) return;
+    setLlmSaving(true);
+    setLlmError("");
+    try {
+      const llmResponse = await authenticatedFetch("/api/v1/settings/llm", { credentials: "include", cache: "no-store" });
+      if (!llmResponse.ok) throw new Error("暂时无法读取模型配置状态，请稍后重试。");
+      const next = await llmResponse.json() as SystemLLMSettings;
+      applyLlmSettingsResponse(next);
+      if (next.configured && !workspaceLoaded && !runtimeStatus) {
+        await initializeRuntime();
+      }
+    } catch (reason) {
+      setLlmError(reason instanceof Error ? reason.message : "暂时无法读取模型配置状态，请稍后重试。");
+    } finally {
+      setLlmSaving(false);
+    }
+  }
+
   function handleLlmProviderChange(nextProvider: string) {
     const prevDefaults: Record<string, { baseUrl: string; modelId: string; models: string }> = {
-      deepseek: { baseUrl: "https://api.deepseek.com/v1", modelId: "deepseek-chat", models: "deepseek-chat, deepseek-reasoner" },
+      deepseek: { baseUrl: "https://api.deepseek.com/v1", modelId: "deepseek-flash", models: "deepseek-flash" },
       litellm: { baseUrl: "", modelId: "deepseek-flash", models: "deepseek-flash" },
       "openai-compatible": { baseUrl: "", modelId: "deepseek-chat", models: "deepseek-chat" },
     };
@@ -3298,6 +3335,7 @@ export default function Home() {
         const messageMap: Record<string, string> = {
           admin_required: "仅管理员可修改平台 LLM API 配置。",
           managed_by_litellm_proxy: "当前部署由 LiteLLM Admin Gateway 统一托管。",
+          litellm_sync_failed: "同步模型配置到 LiteLLM 网关失败，请确认 LiteLLM 已就绪且参数有效。",
           api_key_required: "请输入有效的 API Key。",
           invalid_api_key: "API Key 格式无效（至少 8 个字符）。",
           private_endpoint_not_allowed: "当前环境禁止配置内网或本机私有模型地址。",
@@ -3310,6 +3348,10 @@ export default function Home() {
       applyLlmSettingsResponse(body);
       setLlmSetupSkipped(false);
       setLlmNotice(body.runtimeSynced === false ? "LLM 配置已保存到后端；将在启动或运行任务时自动同步。" : "LLM API 配置已保存并生效。");
+      if (!workspaceLoaded && !runtimeStatus) {
+        await initializeRuntime();
+        return;
+      }
       initialControlDataRef.current = null;
       const [catalogResponse, agentResponse] = await Promise.all([
         authenticatedFetch("/api/v1/models/catalog", { credentials: "include" }).catch(() => null),
@@ -4728,13 +4770,6 @@ export default function Home() {
     return <main className="shell"><section className="welcome"><img className="mark" src={brand.logoSrc} width={58} height={58} alt={brand.name} /><p className="eyebrow">{brand.eyebrow}</p><h1>{brand.tagline}</h1><p className="lede">登录后，每位成员将使用独立的 Agent 工作空间。</p>{error && <p className="error">{error}</p>}<a className="primary" href={authMode === "dev" ? `/api/v1/auth/login?as=${localDevUser}` : "/api/v1/auth/login"}>立即登录</a></section></main>;
   }
 
-  if (runtimeStatus && (runtimeStatus.state !== "ready" || runtimeRecoveryActive)) {
-    const progress = Math.max(0, Math.min(100, runtimeStatus.progress));
-    const stageIndex = runtimeStageOrder.indexOf(runtimeStatus.state);
-    const storageRecoveryActive = ["archived", "storage_restoring", "storage_verifying"].includes(runtimeStatus.state);
-    return <main className="shell"><section className="welcome runtime-initialization" aria-live="polite"><img className="mark" src={brand.logoSrc} width={58} height={58} alt={brand.name} /><p className="eyebrow">{`${brand.eyebrow} · RUNTIME`}</p><h1>{runtimeStatus.state === "failed" ? "启动没有完成" : storageRecoveryActive ? "正在恢复个人工作空间" : runtimeRecoveryActive ? "正在重新加载 Agent 运行环境" : "正在初始化 Agent 运行环境"}</h1><p className="lede">{runtimeStatus.message || runtimeStageText[runtimeStatus.state]}</p><div className="runtime-progress" role="progressbar" aria-label="Agent 运行环境初始化进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{stageIndex >= 0 ? `阶段 ${stageIndex + 1}/${runtimeStageOrder.length} · ` : ""}{progress}%</small>{runtimeStatus.state === "failed" && !runtimeRecoveryActive && <button type="button" onClick={() => { initializeRuntime().catch(() => undefined); }}>重新启动</button>}</section></main>;
-  }
-
   if (llmSettings && llmSettings.configured === false && !llmSetupSkipped) {
     return (
       <main className="shell">
@@ -4830,7 +4865,15 @@ export default function Home() {
                     type="button"
                     className="llm-secondary-button"
                     disabled={llmSaving}
-                    onClick={() => { setLlmSetupSkipped(true); setLlmError(""); }}
+                    onClick={() => {
+                      setLlmSetupSkipped(true);
+                      setLlmError("");
+                      if (!workspaceLoaded && !runtimeStatus) {
+                        void initializeRuntime().catch((reason) => {
+                          setError(reason instanceof Error ? reason.message : "运行环境启动失败，请重试。");
+                        });
+                      }
+                    }}
                   >
                     暂不配置，进入本地演示模式
                   </button>
@@ -4843,8 +4886,23 @@ export default function Home() {
           ) : (
             <div className="llm-onboarding-actions">
               <p className="error" role="alert">当前工作空间尚未配置平台 LLM API Key，请联系管理员在「设置」中完成配置。</p>
+              {llmError && <p className="error" role="alert">{llmError}</p>}
+              <button type="button" className="llm-secondary-button" disabled={llmSaving} onClick={() => { void recheckOnboardingLLM(); }}>
+                {llmSaving ? "正在检查…" : "重新检查配置"}
+              </button>
               {llmSettings.runtimeMode === "echo" && (
-                <button type="button" className="llm-secondary-button" onClick={() => setLlmSetupSkipped(true)}>
+                <button
+                  type="button"
+                  className="llm-secondary-button"
+                  onClick={() => {
+                    setLlmSetupSkipped(true);
+                    if (!workspaceLoaded && !runtimeStatus) {
+                      void initializeRuntime().catch((reason) => {
+                        setError(reason instanceof Error ? reason.message : "运行环境启动失败，请重试。");
+                      });
+                    }
+                  }}
+                >
                   进入本地演示模式
                 </button>
               )}
@@ -4853,6 +4911,13 @@ export default function Home() {
         </section>
       </main>
     );
+  }
+
+  if (runtimeStatus && (runtimeStatus.state !== "ready" || runtimeRecoveryActive)) {
+    const progress = Math.max(0, Math.min(100, runtimeStatus.progress));
+    const stageIndex = runtimeStageOrder.indexOf(runtimeStatus.state);
+    const storageRecoveryActive = ["archived", "storage_restoring", "storage_verifying"].includes(runtimeStatus.state);
+    return <main className="shell"><section className="welcome runtime-initialization" aria-live="polite"><img className="mark" src={brand.logoSrc} width={58} height={58} alt={brand.name} /><p className="eyebrow">{`${brand.eyebrow} · RUNTIME`}</p><h1>{runtimeStatus.state === "failed" ? "启动没有完成" : storageRecoveryActive ? "正在恢复个人工作空间" : runtimeRecoveryActive ? "正在重新加载 Agent 运行环境" : "正在初始化 Agent 运行环境"}</h1><p className="lede">{runtimeStatus.message || runtimeStageText[runtimeStatus.state]}</p><div className="runtime-progress" role="progressbar" aria-label="Agent 运行环境初始化进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div><small>{stageIndex >= 0 ? `阶段 ${stageIndex + 1}/${runtimeStageOrder.length} · ` : ""}{progress}%</small>{runtimeStatus.state === "failed" && !runtimeRecoveryActive && <button type="button" onClick={() => { initializeRuntime().catch(() => undefined); }}>重新启动</button>}</section></main>;
   }
   if (modelReady === false) {
     return <main className="shell"><section className="welcome model-setup"><img className="mark" src={brand.logoSrc} width={58} height={58} alt={brand.name} /><p className="eyebrow">{`${brand.name} · MODEL SETUP`}</p><h1>初始化默认模型</h1><p className="lede">{`${brand.name} 默认使用平台配置的 LLM 模型，模型凭证保存在受控后端，不会进入工作区。`}</p><form onSubmit={(event) => { saveModel(event).catch((reason) => setError(reason.message)); }}><button type="submit">初始化并启动 Agent</button>{error && <p className="error">{error}</p>}</form></section></main>;

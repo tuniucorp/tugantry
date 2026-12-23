@@ -670,8 +670,9 @@ func (k *Kubernetes) resolveSkillCatalogModel(ctx context.Context, principal, mo
 	if modelID != "" {
 		return modelID
 	}
+	_, allowed := k.effectiveSystemGateway()
 	if settings, err := k.Model(ctx, principal); err == nil && settings.Configured &&
-		(workspace.IsOpenAIModel(settings.ModelID) || contains(k.cfg.LiteLLMModels, settings.ModelID)) {
+		(workspace.IsOpenAIModel(settings.ModelID) || contains(allowed, settings.ModelID)) {
 		return settings.ModelID
 	}
 	if defaultModelID := k.enabledDefaultModel(); defaultModelID != "" {
@@ -2241,7 +2242,8 @@ func (k *Kubernetes) Model(ctx context.Context, principal string) (ModelSettings
 	}
 	configured := modelID != "" && !modelcatalog.IsRetired(modelID)
 	if provider == "litellm" {
-		configured = configured && contains(k.cfg.LiteLLMModels, modelID)
+		_, allowed := k.effectiveSystemGateway()
+		configured = configured && contains(allowed, modelID)
 	} else if provider != "deepseek" {
 		configured = configured && len(secret.Data["api-key"]) > 0
 	}
@@ -2263,7 +2265,8 @@ func (k *Kubernetes) ConfigureModel(ctx context.Context, principal string, model
 		return ErrRuntimeBusy
 	}
 	if model.Provider == "litellm" {
-		if model.ModelID == "" || modelcatalog.IsRetired(model.ModelID) || !contains(k.cfg.LiteLLMModels, model.ModelID) {
+		_, allowed := k.effectiveSystemGateway()
+		if model.ModelID == "" || modelcatalog.IsRetired(model.ModelID) || !contains(allowed, model.ModelID) {
 			return errors.New("LiteLLM model alias is not enabled")
 		}
 		employeeSecret, err := k.client.CoreV1().Secrets(k.cfg.Namespace).Get(ctx, modelSecretName(principal), metav1.GetOptions{})
@@ -2375,6 +2378,15 @@ func (k *Kubernetes) StoreLiteLLMCredential(ctx context.Context, principal strin
 		current.Data["litellm-user-id"] = []byte(credential.UserID)
 		current.Data["litellm-api-key"] = []byte(credential.Key)
 		current.Data["litellm-key-ready"] = []byte(boolString(credential.Ready))
+		if defaultModelID := k.enabledDefaultModel(); defaultModelID != "" {
+			_, allowed := k.effectiveSystemGateway()
+			existingProvider := string(current.Data["provider"])
+			existingModel := string(current.Data["model-id"])
+			if existingProvider == "" || existingModel == "" || (existingProvider == "litellm" && !contains(allowed, existingModel)) {
+				current.Data["provider"] = []byte("litellm")
+				current.Data["model-id"] = []byte(defaultModelID)
+			}
+		}
 		if credential.PreviousKey == "" {
 			delete(current.Data, "litellm-previous-api-key")
 		} else {

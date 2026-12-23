@@ -6,17 +6,19 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"tugantry/backend/internal/modelcatalog"
-	"tugantry/backend/internal/netguard"
 	"strings"
 	"sync"
 	"time"
+
+	"tugantry/backend/internal/modelcatalog"
+	"tugantry/backend/internal/netguard"
 )
 
 type Credential struct {
@@ -64,18 +66,51 @@ type GoalEvaluation struct {
 	Status string `json:"status"`
 }
 
+// ProxyModel represents one registered model deployment returned by LiteLLM /model/info.
+type ProxyModel struct {
+	ID          string
+	ModelName   string
+	TargetModel string
+	APIBase     string
+	DBModel     bool
+}
+
+// UpstreamModelSpec describes an upstream deployment to register in LiteLLM DB.
+type UpstreamModelSpec struct {
+	ModelName   string
+	TargetModel string
+	APIBase     string
+	APIKey      string
+}
+
 type Client struct {
 	baseURL    *url.URL
 	basePath   string
 	adminKey   string
 	directKey  string
 	userPrefix string
+	modelsMu   sync.RWMutex
 	models     []string
 	goalModel  string
 	http       *http.Client
 	now        func() time.Time
 	mu         sync.Mutex
 	locks      map[string]*sync.Mutex
+}
+
+func (c *Client) snapshotModels() ([]string, string) {
+	c.modelsMu.RLock()
+	defer c.modelsMu.RUnlock()
+	return append([]string(nil), c.models...), c.goalModel
+}
+
+// Models returns a copy of the currently configured model aliases.
+func (c *Client) Models() []string {
+	if c == nil {
+		return nil
+	}
+	models, _ := c.snapshotModels()
+	return models
 }
 
 func parseGatewayURL(baseURL string) (*url.URL, string, error) {
@@ -184,7 +219,8 @@ func (c *Client) EnsureUser(ctx context.Context, store CredentialStore, principa
 		}
 		newCredential = true
 	}
-	if err = c.ensureRemoteUser(ctx, credential.UserID, principal); err != nil {
+	models, _ := c.snapshotModels()
+	if err = c.ensureRemoteUser(ctx, credential.UserID, principal, models); err != nil {
 		return err
 	}
 	state, err := c.remoteKeyState(ctx, credential)
@@ -208,15 +244,15 @@ func (c *Client) EnsureUser(ctx context.Context, store CredentialStore, principa
 		state = remoteKey{}
 	}
 	if !state.Exists {
-		if err = c.createRemoteKey(ctx, credential, principal.Username); err != nil {
+		if err = c.createRemoteKey(ctx, credential, principal.Username, models); err != nil {
 			return err
 		}
 		// createRemoteKey already verifies existence and health; it submits the
 		// current reviewed model set in the same request.
-		state = remoteKey{Exists: true, Models: append([]string(nil), c.models...)}
+		state = remoteKey{Exists: true, Models: append([]string(nil), models...)}
 	}
-	if !containsRequiredModels(state.Models, c.models) {
-		if err = c.updateRemoteKeyModels(ctx, credential); err != nil {
+	if !containsRequiredModels(state.Models, models) {
+		if err = c.updateRemoteKeyModels(ctx, credential, models); err != nil {
 			return err
 		}
 	}
@@ -269,7 +305,8 @@ func (c *Client) RotateKey(ctx context.Context, store CredentialStore, principal
 	if err = store.StoreLiteLLMCredential(ctx, principal.ResourceKey, replacement); err != nil {
 		return "", fmt.Errorf("store pending employee LiteLLM key rotation: %w", err)
 	}
-	if err = c.createRemoteKey(ctx, replacement, principal.Username); err != nil {
+	models, _ := c.snapshotModels()
+	if err = c.createRemoteKey(ctx, replacement, principal.Username, models); err != nil {
 		return "", err
 	}
 	if err = c.blockRemoteKey(ctx, credential); err != nil {
@@ -457,15 +494,15 @@ func (c *Client) completeText(ctx context.Context, key, model, instructions, inp
 // It uses the user Virtual Key (or shared gateway key in direct mode), never
 // adding the evaluation prompt or result to Pi/Codex history.
 func (c *Client) EvaluateGoal(ctx context.Context, store CredentialStore, resourceKey, goal, answer string, attempt int) (GoalEvaluation, error) {
-	if (!c.IsDirect() && store == nil) || resourceKey == "" || strings.TrimSpace(goal) == "" || len(goal) > 32000 || strings.TrimSpace(answer) == "" || len(answer) > 32000 || attempt < 1 || attempt > 20 || len(c.models) == 0 {
+	models, model := c.snapshotModels()
+	if (!c.IsDirect() && store == nil) || resourceKey == "" || strings.TrimSpace(goal) == "" || len(goal) > 32000 || strings.TrimSpace(answer) == "" || len(answer) > 32000 || attempt < 1 || attempt > 20 || len(models) == 0 {
 		return GoalEvaluation{}, errors.New("invalid goal evaluation")
 	}
 	key, err := c.inferenceKey(ctx, store, resourceKey)
 	if err != nil {
 		return GoalEvaluation{}, err
 	}
-	model := c.goalModel
-	if !modelcatalog.AllowedOrConfigured(model, c.models) {
+	if !modelcatalog.AllowedOrConfigured(model, models) {
 		return GoalEvaluation{}, errors.New("goal evaluation model is unavailable")
 	}
 	text, err := c.completeText(
@@ -518,7 +555,7 @@ func (c *Client) inferencePathRequest(ctx context.Context, path, key string, pay
 	return response.StatusCode, nil
 }
 
-func (c *Client) ensureRemoteUser(ctx context.Context, id string, principal Principal) error {
+func (c *Client) ensureRemoteUser(ctx context.Context, id string, principal Principal, models []string) error {
 	var info struct {
 		UserID string   `json:"user_id"`
 		Models []string `json:"models"`
@@ -531,8 +568,8 @@ func (c *Client) ensureRemoteUser(ctx context.Context, id string, principal Prin
 		if info.UserID != "" && info.UserID != id {
 			return errors.New("LiteLLM user identity mismatch")
 		}
-		if !containsRequiredModels(info.Models, c.models) {
-			return c.updateRemoteUserModels(ctx, id)
+		if !containsRequiredModels(info.Models, models) {
+			return c.updateRemoteUserModels(ctx, id, models)
 		}
 		return nil
 	}
@@ -540,7 +577,7 @@ func (c *Client) ensureRemoteUser(ctx context.Context, id string, principal Prin
 		return fmt.Errorf("check LiteLLM user: unexpected status %d", status)
 	}
 	payload := map[string]any{
-		"user_id": id, "user_role": "internal_user", "auto_create_key": false, "models": c.models,
+		"user_id": id, "user_role": "internal_user", "auto_create_key": false, "models": models,
 		"metadata": map[string]string{"application": "tugantry", "username": principal.Username},
 	}
 	if alias := c.userAlias(principal.Username); alias != "" {
@@ -570,16 +607,16 @@ func (c *Client) ensureRemoteUser(ctx context.Context, id string, principal Prin
 		if verifyStatus != http.StatusOK || (verified.UserID != "" && verified.UserID != id) {
 			return errors.New("create LiteLLM user conflicted with another identity")
 		}
-		if !containsRequiredModels(verified.Models, c.models) {
-			return c.updateRemoteUserModels(ctx, id)
+		if !containsRequiredModels(verified.Models, models) {
+			return c.updateRemoteUserModels(ctx, id, models)
 		}
 	}
 	return nil
 }
 
-func (c *Client) updateRemoteUserModels(ctx context.Context, id string) error {
+func (c *Client) updateRemoteUserModels(ctx context.Context, id string, models []string) error {
 	status, err := c.request(ctx, http.MethodPost, "/user/update", map[string]any{
-		"user_id": id, "models": c.models,
+		"user_id": id, "models": models,
 	}, nil)
 	if err != nil {
 		return fmt.Errorf("update LiteLLM user models: %w", err)
@@ -598,8 +635,8 @@ func (c *Client) updateRemoteUserModels(ctx context.Context, id string) error {
 	if status != http.StatusOK || (verified.UserID != "" && verified.UserID != id) {
 		return errors.New("verify LiteLLM user models failed")
 	}
-	if !containsRequiredModels(verified.Models, c.models) {
-		return requiredModelsError("user", verified.Models, c.models)
+	if !containsRequiredModels(verified.Models, models) {
+		return requiredModelsError("user", verified.Models, models)
 	}
 	return nil
 }
@@ -641,9 +678,9 @@ func (c *Client) remoteKeyState(ctx context.Context, credential Credential) (rem
 	return remoteKey{}, fmt.Errorf("check LiteLLM key: unexpected status %d", status)
 }
 
-func (c *Client) updateRemoteKeyModels(ctx context.Context, credential Credential) error {
+func (c *Client) updateRemoteKeyModels(ctx context.Context, credential Credential, models []string) error {
 	status, err := c.request(ctx, http.MethodPost, "/key/update", map[string]any{
-		"key": credential.Key, "models": c.models,
+		"key": credential.Key, "models": models,
 	}, nil)
 	if err != nil {
 		return fmt.Errorf("update LiteLLM key models: %w", err)
@@ -658,8 +695,8 @@ func (c *Client) updateRemoteKeyModels(ctx context.Context, credential Credentia
 	if !state.Exists || state.Expired || state.Blocked {
 		return errors.New("verify LiteLLM key models failed")
 	}
-	if !containsRequiredModels(state.Models, c.models) {
-		return requiredModelsError("key", state.Models, c.models)
+	if !containsRequiredModels(state.Models, models) {
+		return requiredModelsError("key", state.Models, models)
 	}
 	return nil
 }
@@ -680,10 +717,10 @@ func containsRequiredModels(available, required []string) bool {
 	return true
 }
 
-func (c *Client) createRemoteKey(ctx context.Context, credential Credential, username string) error {
+func (c *Client) createRemoteKey(ctx context.Context, credential Credential, username string, models []string) error {
 	payload := map[string]any{
 		"key": credential.Key, "key_alias": c.keyAlias(username, credential), "key_type": "llm_api",
-		"user_id": credential.UserID, "models": c.models,
+		"user_id": credential.UserID, "models": models,
 		"metadata": map[string]string{"application": "tugantry", "username": username},
 	}
 	status, err := c.request(ctx, http.MethodPost, "/key/generate", payload, nil)
@@ -806,4 +843,174 @@ func newCredentialFor(userID string) (Credential, error) {
 		return Credential{}, fmt.Errorf("generate employee LiteLLM credential: %w", err)
 	}
 	return Credential{UserID: userID, Key: key}, nil
+}
+
+// UpstreamModelTarget maps a TuGantry provider + model alias into LiteLLM's
+// `litellm_params.model` target identifier.
+func UpstreamModelTarget(provider, modelID, flashOverride string) string {
+	trimmed := strings.TrimSpace(modelID)
+	if trimmed == "" || strings.Contains(trimmed, "/") {
+		return trimmed
+	}
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "deepseek":
+		switch trimmed {
+		case "deepseek-flash":
+			if override := strings.TrimSpace(flashOverride); override != "" {
+				return override
+			}
+			return "deepseek/deepseek-chat"
+		case "deepseek-chat":
+			return "deepseek/deepseek-chat"
+		case "deepseek-reasoner":
+			return "deepseek/deepseek-reasoner"
+		default:
+			return "deepseek/" + trimmed
+		}
+	case "openai-compatible", "litellm":
+		return "openai/" + trimmed
+	default:
+		return trimmed
+	}
+}
+
+func newModelDeploymentID(modelName string) (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	var clean strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(modelName)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			clean.WriteRune(r)
+		} else {
+			clean.WriteByte('-')
+		}
+	}
+	slug := strings.Trim(clean.String(), "-")
+	if slug == "" {
+		slug = "model"
+	}
+	if len(slug) > 32 {
+		slug = slug[:32]
+	}
+	return "tugantry-" + slug + "-" + hex.EncodeToString(buf), nil
+}
+
+// ProxyModels lists model deployments currently registered on the LiteLLM proxy.
+func (c *Client) ProxyModels(ctx context.Context) ([]ProxyModel, error) {
+	if c == nil || c.IsDirect() {
+		return nil, errors.New("LiteLLM admin client is required")
+	}
+	var resp struct {
+		Data []struct {
+			ModelName     string `json:"model_name"`
+			LiteLLMParams struct {
+				Model   string `json:"model"`
+				APIBase string `json:"api_base"`
+			} `json:"litellm_params"`
+			ModelInfo struct {
+				ID      string `json:"id"`
+				DBModel bool   `json:"db_model"`
+			} `json:"model_info"`
+		} `json:"data"`
+	}
+	status, err := c.request(ctx, http.MethodGet, "/model/info", nil, &resp)
+	if err != nil {
+		return nil, fmt.Errorf("list LiteLLM models: %w", err)
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("list LiteLLM models: unexpected status %d", status)
+	}
+	out := make([]ProxyModel, 0, len(resp.Data))
+	for _, row := range resp.Data {
+		out = append(out, ProxyModel{
+			ID:          strings.TrimSpace(row.ModelInfo.ID),
+			ModelName:   strings.TrimSpace(row.ModelName),
+			TargetModel: strings.TrimSpace(row.LiteLLMParams.Model),
+			APIBase:     strings.TrimSpace(row.LiteLLMParams.APIBase),
+			DBModel:     row.ModelInfo.DBModel,
+		})
+	}
+	return out, nil
+}
+
+func (c *Client) deleteRemoteModel(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil
+	}
+	status, err := c.request(ctx, http.MethodPost, "/model/delete", map[string]string{"id": id}, nil)
+	if err != nil {
+		return fmt.Errorf("delete LiteLLM model: %w", err)
+	}
+	if status != http.StatusOK && status != http.StatusNoContent && status != http.StatusNotFound {
+		return fmt.Errorf("delete LiteLLM model: unexpected status %d", status)
+	}
+	return nil
+}
+
+// SyncModels registers specs in LiteLLM DB and removes superseded DB deployments
+// only after all new deployments succeed, rolling back new entries on partial failure.
+func (c *Client) SyncModels(ctx context.Context, specs []UpstreamModelSpec) error {
+	if c == nil || c.IsDirect() {
+		return errors.New("LiteLLM admin client is required")
+	}
+	if len(specs) == 0 {
+		return errors.New("at least one LiteLLM model specification is required")
+	}
+	for _, spec := range specs {
+		if strings.TrimSpace(spec.ModelName) == "" || strings.TrimSpace(spec.TargetModel) == "" || strings.TrimSpace(spec.APIBase) == "" || strings.TrimSpace(spec.APIKey) == "" {
+			return errors.New("incomplete LiteLLM model specification")
+		}
+	}
+	existing, err := c.ProxyModels(ctx)
+	if err != nil {
+		return err
+	}
+	createdIDs := make([]string, 0, len(specs))
+	rollback := func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		for _, id := range createdIDs {
+			_ = c.deleteRemoteModel(cleanupCtx, id)
+		}
+	}
+	for _, spec := range specs {
+		id, err := newModelDeploymentID(spec.ModelName)
+		if err != nil {
+			rollback()
+			return fmt.Errorf("generate LiteLLM model deployment id: %w", err)
+		}
+		payload := map[string]any{
+			"model_name": strings.TrimSpace(spec.ModelName),
+			"litellm_params": map[string]any{
+				"model":    strings.TrimSpace(spec.TargetModel),
+				"api_base": strings.TrimRight(strings.TrimSpace(spec.APIBase), "/"),
+				"api_key":  spec.APIKey,
+			},
+			"model_info": map[string]any{
+				"id": id,
+			},
+		}
+		status, err := c.request(ctx, http.MethodPost, "/model/new", payload, nil)
+		if err != nil {
+			rollback()
+			return fmt.Errorf("register LiteLLM model %q: %w", spec.ModelName, err)
+		}
+		if status != http.StatusOK && status != http.StatusCreated {
+			rollback()
+			return fmt.Errorf("register LiteLLM model %q: unexpected status %d", spec.ModelName, status)
+		}
+		createdIDs = append(createdIDs, id)
+	}
+	for _, old := range existing {
+		if !old.DBModel || old.ID == "" {
+			continue
+		}
+		if err := c.deleteRemoteModel(ctx, old.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

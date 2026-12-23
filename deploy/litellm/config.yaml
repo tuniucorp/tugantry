@@ -1,16 +1,13 @@
 # Shared LiteLLM Proxy configuration for TuGantry.
 # Upstream provider parameters default to DeepSeek and are injected via environment
 # variables (Kubernetes Secrets or local hybrid development .env).
-model_list:
-  - model_name: deepseek-flash
-    litellm_params:
-      model: os.environ/LITELLM_UPSTREAM_MODEL
-      api_base: os.environ/LITELLM_UPSTREAM_BASE_URL
-      api_key: os.environ/LITELLM_UPSTREAM_API_KEY
+# Initial models live in PostgreSQL (store_model_in_db: true) so admins can
+# configure or rotate provider keys from TuGantry Onboarding / Settings UI.
+model_list: []
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
-  store_model_in_db: false
+  store_model_in_db: true
   disable_spend_logs: false
 
 litellm_settings:
