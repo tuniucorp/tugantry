@@ -119,7 +119,7 @@ export async function createSDKRuntime(options) {
     spawnHook(context) {
       const violation = ownerCommandViolation(context.command);
       if (violation) throw new Error(violation);
-      const env = toolEnvironment(context.env, requestContext, projectRoot, projectID, pluginBinDir, declaredPluginsJSON);
+      const env = toolEnvironment(context.env, requestContext, projectRoot, projectID, pluginBinDir, declaredPluginsJSON, options.personalWorkspace);
       const inputFiles = bashCalls.getStore()?.imageFiles;
       if (inputFiles) env.TUGANTRY_IMAGE_FILES = JSON.stringify(inputFiles);
       else delete env.TUGANTRY_IMAGE_FILES;
@@ -316,12 +316,13 @@ export function piCompactionSettings(provider, modelId) {
   return { enabled: true, reserveTokens, keepRecentTokens: 20000 };
 }
 
-function toolEnvironment(environment, value, projectRoot, projectID = "", pluginBinDir = "", declaredPluginsJSON = "") {
+export function toolEnvironment(environment, value, projectRoot, projectID = "", pluginBinDir = "", declaredPluginsJSON = "", personalWorkspace = "") {
   const pathPrefix = pluginBinDir ? `${pluginBinDir}:${environment?.PATH || process.env.PATH || "/usr/local/bin:/usr/bin:/bin"}` : "";
   return {
     ...environment,
     ...(pathPrefix ? { PATH: pathPrefix } : {}),
     ...(declaredPluginsJSON ? { TUGANTRY_PLUGINS: declaredPluginsJSON } : {}),
+    ...(personalWorkspace ? { PI_WORKSPACE: personalWorkspace } : {}),
     TUGANTRY_TRACE_ID: value.traceId || "",
     TUGANTRY_TASK_ID: value.taskId || "",
     TUGANTRY_RUN_ID: value.runId || "",

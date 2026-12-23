@@ -370,7 +370,7 @@ export async function createCodexRuntime({ host, cwd, taskRoot, taskID = "", pro
     // Codex supports thread-scoped config overrides. Disable both skills that
     // platform model routing excludes and skills the employee switched off,
     // without restarting the shared employee app-server process.
-    config: codexSkillConfig(modelId, disabledSkills, { taskID, projectID, projectRoot, taskWorkdir: cwd, publicationPort, provider, liteLLMModels, personalWorkspace, personalSnapshot, codexHome: host?.codeHome || "" }),
+    config: codexSkillConfig(modelId, disabledSkills, { taskID, projectID, projectRoot, taskWorkdir: cwd, publicationPort, provider, liteLLMModels, personalWorkspace, personalSnapshot, codexHome: host?.codeHome || "", collaboratorSafe }),
     approvalPolicy: "never",
     // The employee Pod is the sandbox boundary. Nested Linux sandboxing requires
     // user-namespace/mount capabilities deliberately absent from that Pod.
@@ -443,10 +443,11 @@ function platformSkillContentHash(skillPath) {
   return hash;
 }
 
-export function codexSkillConfig(modelId, disabledSkills = [], { taskID = "", projectID = "", projectRoot = "", taskWorkdir, publicationPort, provider = "litellm", liteLLMModels = [], personalWorkspace, personalSnapshot, codexHome = "" } = {}) {
+export function codexSkillConfig(modelId, disabledSkills = [], { taskID = "", projectID = "", projectRoot = "", taskWorkdir, publicationPort, provider = "litellm", liteLLMModels = [], personalWorkspace, personalSnapshot, codexHome = "", collaboratorSafe = false } = {}) {
   const environment = {};
   const declaredPlugins = parseDeclaredPlugins();
   if (declaredPlugins.length) environment.TUGANTRY_PLUGINS = JSON.stringify(compactPluginManifest(declaredPlugins));
+  if (!collaboratorSafe && personalWorkspace) environment.PI_WORKSPACE = personalWorkspace;
   if (/^[a-f0-9]{32}$/.test(taskID)) environment.TUGANTRY_TASK_ID = taskID;
   if (/^[a-f0-9]{32}$/.test(projectID)) environment.TUGANTRY_PROJECT_ID = projectID;
   if (publicationPort && environment.TUGANTRY_PROJECT_ID && taskWorkdir) {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { scanPersonalSkills, personalSkillFingerprint, personalSkillPaths, personalSkillInstructions } from "../personal-skills.mjs";
 import { normalizeDisabledSkills } from "../skill-catalog.mjs";
 import { codexSkillConfig, createCodexRuntime } from "../codex-runtime.mjs";
+import { toolEnvironment } from "../sdk-runtime.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "personal-skills-"));
@@ -145,4 +146,16 @@ test("personal Skill versions use declared release numbers independently of cont
     writeFileSync(join(dir, 'SKILL.md'), document(version));
     assert.equal((await scanPersonalSkills(root)).skills.length, 0, version);
   }
+});
+
+test("owner Pi and Codex tool environments bind PI_WORKSPACE to tenant personalWorkspace", () => {
+  const tenantWorkspace = "/workspace/.tugantry/local-users/tenant-a/workspace";
+  const piOwnerEnv = toolEnvironment({ PI_WORKSPACE: "/workspace" }, { taskId: "a".repeat(32) }, "", "", "", "", tenantWorkspace);
+  assert.equal(piOwnerEnv.PI_WORKSPACE, tenantWorkspace);
+  const piCollaboratorEnv = toolEnvironment({ HOME: "/tmp/safe" }, { taskId: "a".repeat(32) }, "");
+  assert.equal(piCollaboratorEnv.PI_WORKSPACE, undefined);
+  const codexOwner = codexSkillConfig("deepseek-flash", [], { personalWorkspace: tenantWorkspace });
+  assert.equal(codexOwner.shell_environment_policy?.set?.PI_WORKSPACE, tenantWorkspace);
+  const codexCollaborator = codexSkillConfig("deepseek-flash", [], { personalWorkspace: tenantWorkspace, collaboratorSafe: true });
+  assert.equal(codexCollaborator.shell_environment_policy?.set?.PI_WORKSPACE, undefined);
 });
