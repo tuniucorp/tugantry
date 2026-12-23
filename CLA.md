@@ -1,57 +1,34 @@
-# TuGantry Contributor License Agreement (CLA)
+# TuGantry 贡献者许可协议（CLA）
 
-Thank you for your interest in contributing to **TuGantry**.
+**简体中文** | [English](CLA.en.md)
 
-To ensure that Tuniu Corporation can maintain this open-source
-distribution under the terms of `LICENSE` (Apache License 2.0) and
-steward external contributions cleanly, all external Contributions are
-governed by this Contributor License Agreement.
+> 说明：如中英文条款存在解释差异，以英文原文 [CLA.en.md](CLA.en.md) 为准。
 
-## 1. Definitions
+感谢你关注并参与 **TuGantry** 开源项目。
 
-- **"Project Owners"** means Tuniu Corporation (the copyright holder
-  publishing the official TuGantry repository).
-- **"You"** (or **"Your"**) means the copyright owner or Legal Entity authorized
-  by the copyright owner that is making this Agreement with the Project Owners.
-- **"Contribution"** means any original work of authorship, including source
-  code, documentation, tests, or modifications intentionally submitted to the
-  Project Owners (including via Pull Request, issue patch, or commit) for
-  inclusion in TuGantry.
+为确保途牛（Tuniu Corporation）能够按照 [LICENSE](LICENSE)（Apache License 2.0）长期维护并合规管理社区外部贡献，所有外部提交的贡献均适用本《贡献者许可协议》（CLA）。
 
-## 2. Grant of Copyright License
+## 1. 定义
 
-Subject to the terms and conditions of this Agreement, You hereby grant to
-the Project Owners and to recipients of software distributed by the Project
-Owners a perpetual, worldwide, non-exclusive, no-charge, royalty-free,
-irrevocable copyright license to reproduce, prepare Derivative Works of,
-publicly display, publicly perform, sublicense (including under different
-or commercial license terms), and distribute Your Contributions and such
-Derivative Works.
+- **“项目所有者”（Project Owners）** 指发布并维护 TuGantry 官方仓库的著作权人（Tuniu Corporation）。
+- **“你”（You / Your）** 指与项目所有者签署本协议的著作权人或获其授权的法人实体。
+- **“贡献”（Contribution）** 指你为纳入 TuGantry 而主动提交给项目所有者的原创作品，包括源码、文档、测试及修改（含通过 Pull Request、Issue 补丁或 Commit 提交的内容）。
 
-## 3. Grant of Patent License
+## 2. 著作权许可授予
 
-Subject to the terms and conditions of this Agreement, You hereby grant to
-the Project Owners and recipients of software distributed by the Project Owners
-a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-patent license to make, have made, use, offer to sell, sell, import, and
-otherwise transfer Your Contribution(s), where such license applies only to
-those patent claims licensable by You that are necessarily infringed by Your
-Contribution(s) alone or in combination with the Work.
+在遵守本协议条款的前提下，你特此授予项目所有者及通过项目所有者获取软件的接收方一项永久的、全球性的、非独占的、免费的、免版税的、不可撤销的著作权许可，允许其复制、创作衍生作品、公开展示、公开演出、再许可（包括以不同或商业许可条款）并分发你的贡献及其衍生作品。
 
-## 4. Representations
+## 3. 专利许可授予
 
-You represent that:
-1. You are legally entitled to grant the above licenses; if Your employer(s)
-   has rights to intellectual property that You create that includes Your
-   Contributions, You have received permission to make Contributions on behalf
-   of that employer or that Your employer has waived such rights.
-2. Each of Your Contributions is Your original creation (or properly attributed
-   third-party work compatible with project licensing).
-3. Your Contribution does not include third-party secrets, proprietary fonts,
-   or credentials.
+在遵守本协议条款的前提下，你特此授予项目所有者及通过项目所有者获取软件的接收方一项永久的、全球性的、非独占的、免费的、免版税的、不可撤销的专利许可，允许其制造、委托制造、使用、许诺销售、销售、进口及以其他方式转让你的贡献；该许可适用于你所拥有的可许可专利权利要求（在你的贡献单独或与本作品结合使用时必然被侵害的专利）。
 
-## 5. How to Sign
+## 4. 陈述与保证
 
-By opening a Pull Request or submitting a Contribution to TuGantry, You
-confirm acceptance of the terms in this `CLA.md` (and may be asked to sign
-electronically via repository CLA automation before merge).
+你声明并保证：
+1. 你在法律上有权授予上述许可；若你的雇主对你创作并包含你贡献的知识产权享有权利，你已获得雇主授权代表其作出贡献，或你的雇主已放弃该等权利。
+2. 你的每项贡献均为你的原创成果（或已按兼容开源许可正确标注来源的第三方作品）。
+3. 你的贡献不包含第三方密钥、专有字体或任何敏感凭据。
+
+## 5. 签署方式
+
+通过发起 Pull Request 或向 TuGantry 提交任何贡献，即确认你同意并接受本 `CLA.md` 条款（合并前亦可能需经仓库 CLA 自动化流程电子签署确认）。

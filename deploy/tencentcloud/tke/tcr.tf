@@ -30,9 +30,10 @@ locals {
     "tugantry-xiaohongshu-worker",
   ] : []
 
-  connector_repositories = var.enable_connector_downloads ? [
-    "tugantry-connector-downloads",
-  ] : []
+  connector_repositories = compact([
+    var.enable_connector_downloads ? "tugantry-connector-downloads" : "",
+    var.enable_android_downloads ? "tugantry-android-downloads" : "",
+  ])
 }
 
 resource "tencentcloud_tcr_instance" "this" {

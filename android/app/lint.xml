@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Gradle 8.14.6 is pinned with distributionSha256Sum per android/AGENTS.md. -->
+    <issue id="AndroidGradlePluginVersion">
+        <ignore regexp=".*gradle-wrapper\.properties$" />
+    </issue>
+    <!-- targetSdk 36 is pinned alongside compileSdk 36 and AGP 8.13.2 per android/AGENTS.md. -->
+    <issue id="OldTargetApi">
+        <ignore regexp="(?:^|.*/)build\.gradle\.kts$" />
+    </issue>
+    <!-- Self-hosted deployments allow user-installed enterprise CAs (cleartext remains disabled). -->
+    <issue id="AcceptsUserCertificates">
+        <ignore regexp=".*network_security_config\.xml$" />
+    </issue>
+</lint>

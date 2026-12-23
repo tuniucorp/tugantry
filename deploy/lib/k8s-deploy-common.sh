@@ -860,7 +860,7 @@ wait_for_workloads() {
   kubectl -n "${NAMESPACE}" rollout status deployment/tugantry-frontend --timeout=300s
 
   local opt_dep
-  for opt_dep in tugantry-storage-controller tugantry-connector-downloads; do
+  for opt_dep in tugantry-storage-controller tugantry-connector-downloads tugantry-android-downloads; do
     if kubectl -n "${NAMESPACE}" get deployment "${opt_dep}" >/dev/null 2>&1; then
       kubectl -n "${NAMESPACE}" rollout status "deployment/${opt_dep}" --timeout=180s
     fi
@@ -920,6 +920,9 @@ print_deploy_summary() {
   fi
   if [[ "${ENABLE_CONNECTOR_DOWNLOADS:-false}" == "true" ]]; then
     echo "Connector DL:  ${effective_url}/downloads/connector/manifest.json"
+  fi
+  if [[ "${ENABLE_ANDROID_DOWNLOADS:-false}" == "true" ]]; then
+    echo "Android DL:    ${effective_url}/downloads/android/"
   fi
   if [[ "${AUTH_MODE}" == "builtin" || "${ENABLE_KEYCLOAK:-false}" == "true" ]]; then
     echo "Admin user:    admin"

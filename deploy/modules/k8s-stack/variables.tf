@@ -209,6 +209,30 @@ variable "connector_win_x64_download_url" {
   default     = ""
 }
 
+variable "enable_android_downloads" {
+  description = "Whether to deploy tugantry-android-downloads server and expose /downloads/android Ingress path."
+  type        = bool
+  default     = false
+}
+
+variable "android_downloads_image" {
+  description = "Optional full image reference override for tugantry-android-downloads."
+  type        = string
+  default     = ""
+}
+
+variable "android_version" {
+  description = "Optional Android client version label displayed on the download page."
+  type        = string
+  default     = ""
+}
+
+variable "android_download_url" {
+  description = "Optional explicit download URL (or /downloads/... path) for the Android APK."
+  type        = string
+  default     = ""
+}
+
 variable "enable_network_policy" {
   description = "Whether to include base/network-policy.yaml in Kustomize."
   type        = bool

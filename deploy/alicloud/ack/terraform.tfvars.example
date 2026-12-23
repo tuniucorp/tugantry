@@ -78,6 +78,10 @@ image_tag                  = "latest"
 enable_runtime_image_cache = true
 # image_pull_secret_name   = "harbor-pull-secret"
 
+# Bundled Local Computer Connector & Android APK installer downloads (/downloads/connector, /downloads/android):
+# enable_connector_downloads = true
+enable_android_downloads     = true
+
 # Optional modular sidecar workers (markitdown, chart, media, ocr-adapter, qichacha, gcx, video-index, xiaohongshu)
 # enable_workers       = true
 # worker_image_tag     = "" # defaults to image_tag

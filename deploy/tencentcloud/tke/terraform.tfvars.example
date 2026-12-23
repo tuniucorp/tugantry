@@ -60,6 +60,9 @@ enable_connector_downloads = true
 # connector_mac_arm64_download_url = ""
 # connector_mac_x64_download_url   = ""
 # connector_win_x64_download_url   = ""
+# Bundled Android APK installer downloads (/downloads/android):
+enable_android_downloads   = true
+# android_download_url     = ""
 # Option A (default): OIDC via bundled in-cluster Keycloak (/auth, schema=keycloak in PostgreSQL)
 auth_mode                  = "oidc"
 enable_keycloak            = true

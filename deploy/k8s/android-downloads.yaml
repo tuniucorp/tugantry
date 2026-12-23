@@ -1,0 +1,74 @@
+# Optional Kubernetes deployment for hosting TuGantry Android APK installers
+# (.apk / index.html / manifest.json / SHA256SUMS.txt) under /downloads/android.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-android-downloads
+  namespace: tugantry
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-android-downloads
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tugantry-android-downloads
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: downloads-server
+          image: ghcr.io/tugantry/tugantry-android-downloads:latest
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: LISTEN_ADDR
+              value: ":8080"
+            - name: DOWNLOADS_DIR
+              value: "/downloads/android"
+            - name: DOWNLOADS_BASE_PATH
+              value: "/downloads/android"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-android-downloads
+  namespace: tugantry
+spec:
+  selector:
+    app.kubernetes.io/name: tugantry-android-downloads
+  ports:
+    - port: 8080
+      targetPort: http
+      name: http

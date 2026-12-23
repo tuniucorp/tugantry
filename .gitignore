@@ -5,6 +5,9 @@
 node_modules/
 .next/
 dist/
+!android/dist/
+android/dist/*
+!android/dist/.gitkeep
 coverage/
 .venv/
 __pycache__/

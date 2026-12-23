@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>TuGantry Android 客户端安装</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f6f2; color: #193428; font: 16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; }
+  main { max-width: 520px; margin: 7vh auto; padding: 36px 28px; background: white; border-radius: 24px; box-shadow: 0 16px 60px #1739290b; }
+  img { width: 80px; height: 80px; border-radius: 20px; }
+  .tag { margin: 20px 0 4px; color: #52715f; font-size: 13px; }
+  h1 { font-size: 28px; line-height: 1.3; margin: 0 0 12px; }
+  p { margin: 10px 0; }
+  .download { display: block; margin: 26px 0 12px; padding: 13px 16px; border-radius: 12px; background: #086740; color: white; text-decoration: none; text-align: center; font-weight: 600; }
+  a:focus-visible { outline: 3px solid #f7b948; outline-offset: 4px; }
+  small { color: #607368; }
+  ol { padding-left: 22px; margin-top: 22px; }
+  li { margin: 10px 0; }
+  details { margin-top: 24px; color: #607368; font-size: 12px; }
+  code { display: block; overflow-wrap: anywhere; margin-top: 8px; }
+  @media (max-width: 540px) { main { margin: 24px 16px; padding: 28px 22px; } }
+</style>
+<main>
+  <img src="icon.png" alt="TuGantry 图标">
+  <p class="tag">ANDROID MOBILE CLIENT</p>
+  <h1>把 TuGantry 装进手机</h1>
+  <p>随时在手机上查看项目、发起任务、使用语音输入与预览工作区文件。</p>
+  <a class="download" href="${apk_name}" download="${apk_name}">下载安装包（${apk_name}）</a>
+  <small>版本 v${version} · ${size} MB · Android 10 及以上 · ${signing_note}</small>
+  <ol>
+    <li>下载并安装 APK（如系统提示「未知来源应用」，请在系统安装确认中允许当前浏览器安装）。</li>
+    <li>打开 <strong>TuGantry</strong>，输入团队部署后的公网 HTTPS 地址（或由浏览器内「设置 → 手机客户端」直达链接/二维码自动预填）。</li>
+    <li>若集群采用纯 IP 自签名 HTTPS，请核对页面展示的证书 SHA-256 指纹并确认信任即可登录。</li>
+  </ol>
+  <p><small>如无法直接下载，请使用手机系统自带浏览器打开本页面。</small></p>
+  <details><summary>安装包 SHA-256 校验信息</summary><code>SHA-256: ${sha256}</code></details>
+</main>
+</html>

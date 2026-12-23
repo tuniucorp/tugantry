@@ -1,51 +1,51 @@
-# Windows Acceptance Checklist (x64 Installer)
+# Windows 安装包验收检查清单（x64）
 
-**English** | [简体中文](windows-acceptance.zh-CN.md)
+**简体中文** | [English](windows-acceptance.en.md)
 
-This template tracks manual clean-install, upgrade, pairing, and browser verification for `connector-<version>-windows10-x64-setup.exe` on **Windows 10** and **Windows 11**. Every row starts as **Pending** and must be verified on real hardware or clean VMs rather than assumed from macOS cross-builds.
+本清单用于跟踪 `connector-<version>-windows10-x64-setup.exe` 在 **Windows 10** 与 **Windows 11** 实机（或干净虚拟机）上的安装、覆盖升级、设备配对及浏览器功能验收。所有项目初始均为**待执行**，禁止用 macOS 交叉构建通过直接代替 Windows 实机验收。
 
-## Build & Environment Metadata
+## 构建与环境信息
 
-- Installer filename & SHA-256: fill from `build-manifest.json` and `.sha256`
-- Source commit SHA: fill from `build-manifest.json`
-- Tester, timestamp, and machine/VM ID: to be filled
-- Windows version, OS build, x64 architecture (`winver` screenshot): to be filled
-- Installed WebView2 version: to be filled
-- Node.js / npm presence (`Get-Command node,npm -ErrorAction SilentlyContinue`): MUST be absent on clean-install test machines
-- Local port 1420 listener check (`Get-NetTCPConnection -State Listen -LocalPort 1420 -ErrorAction SilentlyContinue`): MUST be empty
-- Test account & unshared task name: record task name only (never save tokens, device codes, or cookies)
+- 安装包文件名与 SHA-256：从同目录 `build-manifest.json` 及 `.sha256` 填入
+- 源码提交 SHA：从 `build-manifest.json` 填入
+- 执行人、验收时间、机器或虚拟机标识：待填写
+- Windows 系统版本、OS Build 与 x64 架构（附 `winver` 截图）：待填写
+- 本机 WebView2 运行时版本：待填写
+- Node.js / npm 检查（`Get-Command node,npm -ErrorAction SilentlyContinue`）：干净安装测试机必须未安装 Node.js
+- `:1420` 端口检查（`Get-NetTCPConnection -State Listen -LocalPort 1420 -ErrorAction SilentlyContinue`）：必须无监听
+- 测试账号与非共享个人任务名：仅记任务名，严禁保存 Token、设备码、Cookie 等凭据
 
-## Verification Matrix
+## 逐项检查矩阵
 
-| Item | Procedure & Pass Criteria | Result | Evidence |
+| 检查项 | 操作与通过标准 | 结果 | 证据 |
 | --- | --- | --- | --- |
-| Negative release check | Build log shows `WINDOWS_RELEASE_REQUIRES_CUSTOM_PROTOCOL` panic when built without `tauri/custom-protocol`. | Pending | Build log |
-| Clean build | Build script exits 0; unit tests and PE embedded resource verification pass against `build-manifest.json`. | Pending | `build-manifest.json`, logs |
-| Real Windows resource check | Run `release_assets_tests::packaged_frontend_matches_renderer` on Windows and verify `1 passed`. | Pending | `win10-installed.json`, `win11-installed.json` |
-| Windows 10 clean install | Install as standard user (WebView2 present, no Node.js, no `:1420`). Launch offline and confirm full settings UI renders within 30s. | Pending | `win10-offline.png`, timing |
-| Upgrade over previous version | Keep existing non-sensitive config and pairing state, exit tray process, install new EXE over existing version without uninstalling; config and credentials remain intact. | Pending | `win10-upgrade.png`, before/after notes |
-| File digest verification | Verify installer, main executable, `frpc.exe`, and `agent-browser.exe` match `build-manifest.json` on both Windows 10 and 11. | Pending | `win10-installed.json`, `win11-installed.json` |
-| Device pairing | Connect online, enter TuGantry server URL, click Connect, approve in browser, and confirm **Connected** on both desktop app and `/skills/local-computer`. | Pending | Redacted status screenshot |
-| Local browser task | Complete one-click Chrome for Testing install; inside an unshared task ask TuGantry to open `https://example.com`, read the page title, and capture a screenshot. | Pending | `browser-task.png`, output |
-| Tray quit & restart recovery | Exit from system tray, confirm old processes terminate, relaunch app, confirm auto-reconnect without re-pairing, and repeat page read. | Pending | Screenshots & task log |
-| Windows 11 re-verification | Repeat offline UI startup, digest check, device pairing, browser task, and restart recovery on Windows 11 x64. | Pending | `win11-offline.png`, screenshots |
-| Dev compatibility | Confirm standard `npm run dev` still works and Mac tests/frontend build remain green. | Pending | Command output |
+| 错误发布反例 | 未传 `tauri/custom-protocol` 时构建日志明确出现 `WINDOWS_RELEASE_REQUIRES_CUSTOM_PROTOCOL` panic。 | 待执行 | 构建日志 |
+| 正式打包 | 构建脚本退出码为 0，单测与 PE 资源静态核对全部通过并对齐 `build-manifest.json`。 | 待执行 | `build-manifest.json`、日志 |
+| Windows 资源实测 | 在 Windows 上执行 `release_assets_tests::packaged_frontend_matches_renderer`，实测 `1 passed`。 | 待执行 | `win10-installed.json`、`win11-installed.json` |
+| Windows 10 干净安装 | 标准用户安装（已具 WebView2、无 Node.js、无 1420 服务）；断网启动并在 30 秒内正常展示完整设置界面。 | 待执行 | `win10-offline.png`、耗时记录 |
+| 覆盖升级 | 保留旧版非敏感配置和绑定状态，先退出托盘进程后直接覆盖安装（不先卸载）；配置保留且原已绑定设备无需重新配对。 | 待执行 | `win10-upgrade.png`、前后对比 |
+| 安装产物摘要核对 | 安装包、主程序、`frpc.exe`、`agent-browser.exe` 均与 `build-manifest.json` 摘要一致（Win10 / Win11 均测）。 | 待执行 | `win10-installed.json`、`win11-installed.json` |
+| 设备配对 | 联网后填入 TuGantry 服务器地址并保存，点击“连接这台电脑”，在浏览器批准后两端均显示“已连接”。 | 待执行 | 脱敏状态截图 |
+| 本机浏览器任务 | 完成 Chrome for Testing 一键安装；在非共享个人任务中让助手打开 `https://example.com`、读取真实标题并截图返回。 | 待执行 | `browser-task.png`、任务结果 |
+| 托盘退出与重启恢复 | 从系统托盘退出并确认旧进程终止；重新打开客户端后自动恢复“已连接”，并再次执行网页读取通过。 | 待执行 | 重启前后截图与任务记录 |
+| Windows 11 核心复测 | 在 Windows 11 x64 重复离线启动、摘要核对、配对、浏览器读取与托盘重启恢复。 | 待执行 | `win11-offline.png`、状态截图 |
+| 开发态兼容性 | 确认 `npm run dev`、macOS 现有单测及前端构建仍全部通过。 | 待执行 | 命令输出 |
 
-## Verifying Installed Binaries
+## 核对已安装二进制摘要
 
-Run from the build delivery directory on the Windows test machine (requires neither Node.js nor Rust):
+在 Windows 测试机从交付目录执行下方脚本（无需 Node.js 或 Rust）：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\verify-windows-install.ps1 `
   -ManifestPath .\build-manifest.json `
   -InstallerPath .\connector-0.4.2-windows10-x64-setup.exe `
-  -InstallDirectory '<actual-install-dir>' `
+  -InstallDirectory '<连接器实际安装目录>' `
   -OutputPath .\win10-installed.json
 ```
 
-Use `win11-installed.json` on Windows 11. Any missing file or SHA-256 mismatch exits non-zero and must not be marked passing.
+Windows 11 请将输出参数改为 `win11-installed.json`。若任意文件缺失或 SHA-256 不一致，脚本会返回非零退出码并严禁标记通过。
 
-## Sign-off Criteria
+## 验收结论规范
 
-- Mark **Accepted** only after all core checks pass and attach tester name, date, installer SHA-256, and redacted evidence.
-- On any failure, record reproduction steps, expected vs actual behavior, and redacted logs; rebuild and re-verify against the new digest before distribution.
+- 仅当全部核心项实测通过后才可填写 **验收通过**，并附执行人、时间、安装包 SHA-256 与脱敏证据目录。
+- 若任一核心项失败，需详细记录复现步骤、期望与实际现象及脱敏日志；修复并重新构建后须基于新产物摘要重新完整验收。

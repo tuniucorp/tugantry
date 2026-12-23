@@ -761,6 +761,30 @@ variable "connector_win_x64_download_url" {
   default     = ""
 }
 
+variable "enable_android_downloads" {
+  description = "Deploy tugantry-android-downloads server and expose /downloads/android Ingress path for Android APK installers."
+  type        = bool
+  default     = false
+}
+
+variable "android_downloads_image" {
+  description = "Optional full image reference override for tugantry-android-downloads."
+  type        = string
+  default     = ""
+}
+
+variable "android_version" {
+  description = "Optional Android client version label displayed on the download page."
+  type        = string
+  default     = ""
+}
+
+variable "android_download_url" {
+  description = "Optional explicit download URL (or /downloads/... path) for the Android APK."
+  type        = string
+  default     = ""
+}
+
 # Model-independent LLM configuration (decoupled from cloud provider credentials)
 variable "enable_litellm" {
   description = "Deploy the in-cluster LiteLLM Proxy backed by PostgreSQL (schema=litellm) for per-user virtual keys, usage telemetry, and unified routing."

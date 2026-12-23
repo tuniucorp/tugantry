@@ -55,6 +55,10 @@ module "k8s_stack" {
   connector_mac_arm64_download_url = var.connector_mac_arm64_download_url
   connector_mac_x64_download_url   = var.connector_mac_x64_download_url
   connector_win_x64_download_url   = var.connector_win_x64_download_url
+  enable_android_downloads         = var.enable_android_downloads
+  android_downloads_image          = var.android_downloads_image
+  android_version                  = var.android_version
+  android_download_url             = var.android_download_url
   enable_network_policy            = var.enable_network_policy
 
   storage_class_name        = var.runtime_storage_class_name

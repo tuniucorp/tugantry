@@ -1,7 +1,9 @@
-# Optional Kubernetes Integrations
+# 可选 Kubernetes 集成模板
 
-Optional configuration templates under `deploy/k8s/integrations/` are disabled by default and do not alter base `deploy/k8s/` manifests unless explicitly applied:
+**简体中文** | [English](README.en.md)
 
-- [harbor/](harbor/build-and-push.sh): Parameterized Harbor / OCI registry build-and-push script (`build-and-push.sh`) printing immutable `@sha256` digests for `tugantry-backend`, `tugantry-frontend`, and `tugantry-pi-runtime`.
-- [object-storage/](object-storage/env.example): Generic S3 / Aliyun OSS / Volcengine TOS / MinIO environment configuration for durable `task_artifacts` and video library storage (`OBJECT_STORAGE_*`).
-- [vault/](vault/README.md): HashiCorp Vault KV v2 policy (`tugantry-read.hcl`) and `VaultStaticSecret` template (`vault-static-secret.example.yaml`) supporting optional zero-`Secrets`-RBAC operation (`RUNTIME_MODEL_PROXY_ENABLED=true` + `RUNTIME_PREPROVISIONED_BRIDGE_SECRET=true`).
+`deploy/k8s/integrations/` 下的可选配置模板默认处于关闭状态，除非显式应用，否则不会改变基础 `deploy/k8s/` 清单行为：
+
+- [harbor/](harbor/build-and-push.sh)：参数化的 Harbor / OCI 镜像构建推送脚本（`build-and-push.sh`），输出 `tugantry-backend`、`tugantry-frontend` 与 `tugantry-pi-runtime` 的不可变 `@sha256` 摘要。
+- [object-storage/](object-storage/env.example)：通用 S3 / 阿里云 OSS / 火山引擎 TOS / MinIO 对象存储环境变量模板，用于持久化存储 `task_artifacts` 与视频库资产（`OBJECT_STORAGE_*`）。
+- [vault/](vault/README.md)：HashiCorp Vault KV v2 策略（`tugantry-read.hcl`）与 `VaultStaticSecret` 模板（`vault-static-secret.example.yaml`），支持可选的零 `Secrets` RBAC 运行模式（`RUNTIME_MODEL_PROXY_ENABLED=true` + `RUNTIME_PREPROVISIONED_BRIDGE_SECRET=true`）。

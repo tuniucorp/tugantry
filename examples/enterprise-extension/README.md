@@ -1,67 +1,67 @@
-# Enterprise & Private Customization Example (`AcmeDock`)
+# 企业私有化与个性化扩展完整示例（`AcmeDock`）
 
-**English** | [简体中文](README.zh-CN.md)
+**简体中文** | [English](README.en.md)
 
-This directory is a complete, runnable blueprint showing how to build a **private, company-specific deployment** (custom brand name/logo, internal Skills, Web UI credential forms, cross-turn confirmation gates, isolated HTTP ToolWorkers, optional thin Runtime overlays, and CI/CD pipelines) **without modifying upstream TuGantry source code**.
+本目录提供了一套**完整可运行的企业级二次开发模板**，演示如何在**不修改 TuGantry 核心源码、也不重编核心前后端与 Runtime 镜像**的前提下，完成公司专属品牌、自定义 Logo、企业私有 Skill、Web 端授权配置表单、跨轮次确认门禁、独立隔离 ToolWorker、可选薄层 Runtime 叠加及 Compose / Kubernetes / VKE / Jenkins CI 部署。
 
-You can run it directly from this repository for evaluation, or copy this directory out as a standalone private repository alongside `tugantry/` so upstream upgrades never conflict with your company extensions.
+你可以直接在当前仓库运行体验，也可以将该目录整体复制到独立的私有扩展仓（如 `../my-company-tugantry/`）与开源 `tugantry` 主仓并行维护，实现主仓平滑升级与企业定制完全解耦。
 
-## Architecture Overview
+## 扩展架构分层总览
 
-| Customization Layer | Extension Mechanism | Included Example | Requires Core Code/Rebuild? |
+| 定制维度 | 通用扩展机制 | 本示例对应实现 | 是否需要改动核心代码 |
 | :--- | :--- | :--- | :--- |
-| **Brand Name, Copy & Logo** | `APP_BRAND_*` + `/custom/*` mount (`ConfigMap/tugantry-brand`, `tugantry-brand-assets`) | `AcmeDock` (`ACMEDOCK`), `AcmeBot`, [logo.svg](deploy/k8s/brand/logo.svg) | No |
-| **Worker-Backed CLI Skill + UI Auth + Confirm Gate** | `TUGANTRY_PLUGINS` + `auth` + `confirmSubcommands` + `POST /v1/execute` | [`acme-ticket`](skills/acme-ticket/SKILL.md) + [`acme-ticket-worker`](workers/acme-ticket-worker/server.mjs) | No (build only your worker) |
-| **Pure Instruction / Reference Skill** | `"kind": "skill"` + `references/*.md` | [`acme-release-checklist`](skills/acme-release-checklist/SKILL.md) | No |
-| **OIDC Token Delegation** | `"delegation"` (RFC 8693 `X-TuGantry-Delegated-Token`) | [`plugins.delegation-and-overlay.example.json`](deploy/plugins.delegation-and-overlay.example.json) | No |
-| **Heavy Scripts / Prebuilt CLIs** | Thin derived Runtime image (`FROM ghcr.io/tugantry/tugantry-runtime-pi:latest`) | [`runtime-overlay/Dockerfile`](runtime-overlay/Dockerfile) | Only thin overlay image |
-| **K8s / Cloud VKE / CI** | Kustomize overlay, VKE `--extension-dir`, Jenkinsfile | [`deploy/`](deploy/) | No |
+| **品牌名称、文案与 Logo** | `APP_BRAND_*` + `/custom/*` 只读挂载（`ConfigMap/tugantry-brand`、`tugantry-brand-assets`） | `AcmeDock`（`ACMEDOCK`）、`AcmeBot`、[logo.svg](deploy/k8s/brand/logo.svg) | 否 |
+| **受控 CLI + 授权表单 + 确认门禁** | `TUGANTRY_PLUGINS` + `auth` + `confirmSubcommands` + Worker `POST /v1/execute` | [`acme-ticket`](skills/acme-ticket/SKILL.md) + [`acme-ticket-worker`](workers/acme-ticket-worker/server.mjs) | 否（仅构建自有 Worker） |
+| **纯指导型 Skill 与参考文档包** | `"kind": "skill"` + `references/*.md` | [`acme-release-checklist`](skills/acme-release-checklist/SKILL.md) | 否 |
+| **OIDC 员工身份委派透传** | `"delegation"`（RFC 8693 `X-TuGantry-Delegated-Token`） | [`plugins.delegation-and-overlay.example.json`](deploy/plugins.delegation-and-overlay.example.json) | 否 |
+| **重资产脚本或预编译 CLI** | 基于 `ghcr.io/tugantry/tugantry-runtime-pi:latest` 的薄层叠加镜像 | [`runtime-overlay/Dockerfile`](runtime-overlay/Dockerfile) | 仅叠加层镜像 |
+| **K8s / 云厂商 VKE / CI** | Kustomize Overlay、VKE `--extension-dir`、Jenkinsfile | [`deploy/`](deploy/) | 否 |
 
-## Directory Structure
+## 目录结构
 
-- [`deploy/plugins.json`](deploy/plugins.json) — Canonical declarative plugin manifest source (`skillDir` paths stay relative; rendered into `deploy/k8s/plugins.json`).
-- [`deploy/k8s/`](deploy/k8s/) — Kubernetes Kustomize overlay (`kustomization.yaml`, `workers.yaml`, `secret.example.yaml`, `brand/logo.svg`, and rendered [`plugins.json`](deploy/k8s/plugins.json)).
-- [`deploy/vke/terraform.tfvars.example`](deploy/vke/terraform.tfvars.example) — Volcengine VKE example wiring `app_brand_name`, `extension_dir`, and extra CR worker repos.
-- [`deploy/jenkins/Jenkinsfile`](deploy/jenkins/Jenkinsfile) — Generic CI/CD pipeline building isolated extension workers and applying Kustomize overlays.
-- [`skills/`](skills/) — Custom Skill definitions (`SKILL.md` + `references/`).
-- [`workers/acme-ticket-worker/`](workers/acme-ticket-worker/) — Minimal hardened Node.js ToolWorker with unit tests (`worker.test.mjs`) and non-root `Dockerfile`.
-- [`runtime-overlay/`](runtime-overlay/) — Optional thin Runtime overlay for custom Python/CLI tooling under `/opt/acme/`.
+- [`deploy/plugins.json`](deploy/plugins.json) — 声明式插件总清单源文件（保留相对路径 `skillDir`，用于渲染生成 `deploy/k8s/plugins.json`）。
+- [`deploy/k8s/`](deploy/k8s/) — Kubernetes Kustomize Overlay（`kustomization.yaml`、`workers.yaml`、`secret.example.yaml`、`brand/logo.svg` 与渲染生成的 [`plugins.json`](deploy/k8s/plugins.json)）。
+- [`deploy/vke/terraform.tfvars.example`](deploy/vke/terraform.tfvars.example) — 火山引擎 VKE 传入 `app_brand_name`、`extension_dir` 与扩展 CR 仓库的参数示例。
+- [`deploy/jenkins/Jenkinsfile`](deploy/jenkins/Jenkinsfile) — 构建独立 Worker 镜像并发布 Kustomize Overlay 的通用 Jenkins 流水线模板。
+- [`skills/`](skills/) — 自定义 Skill 文档（含 YAML frontmatter 校验与 `references/` 目录）。
+- [`workers/acme-ticket-worker/`](workers/acme-ticket-worker/) — 遵循 TuGantry Worker HTTP 契约的最小隔离 Node.js 服务、单元测试与非 root `Dockerfile`。
+- [`runtime-overlay/`](runtime-overlay/) — 可选薄层 Runtime 叠加示例（打包 `/opt/acme/scripts/`）。
 
-## Quick Start
+## 快速上手
 
-### 1. Run Automated Extension Checks & Worker Tests
+### 1. 运行扩展测试与清单校验
 
 ```bash
 make -C examples/enterprise-extension test kustomize-check
 ```
 
-### 2. Deploy to Kubernetes with Kustomize
+### 2. 通过 Kustomize 部署到 Kubernetes
 
 ```bash
-# Re-render deploy/k8s/plugins.json whenever deploy/plugins.json or skills/ change:
+# 每次修改 deploy/plugins.json 或 skills/ 后重新渲染 K8s 单 ConfigMap 清单：
 make -C examples/enterprise-extension render
 
-# Create extension Secrets first (copy secret.example.yaml -> secret.local.yaml and replace tokens):
+# 先创建扩展密钥（复制 secret.example.yaml 为 secret.local.yaml 并替换真实随机密钥）：
 kubectl -n tugantry apply -f examples/enterprise-extension/deploy/k8s/secret.local.yaml
 
-# Apply TuGantry core + AcmeDock brand + custom plugins + acme-ticket-worker:
+# 部署 TuGantry 核心 + AcmeDock 品牌 + 自定义插件与 acme-ticket-worker：
 kubectl apply -k examples/enterprise-extension/deploy/k8s
 ```
 
-### 3. Layer onto Volcengine VKE Provisioning
+### 3. 叠加到火山引擎 VKE 一键编排
 
-In [`deploy/volcengine/vke/`](../../deploy/volcengine/vke/), pass `--extension-dir` or set `extension_dir` in `terraform.tfvars` (see [`deploy/vke/terraform.tfvars.example`](deploy/vke/terraform.tfvars.example)):
+在 [`deploy/volcengine/vke/`](../../deploy/volcengine/vke/) 中可通过 `--extension-dir` 或 `terraform.tfvars` 直接接入本示例（参见 [`deploy/vke/terraform.tfvars.example`](deploy/vke/terraform.tfvars.example)）：
 
 ```bash
 cd deploy/volcengine/vke
 ./deploy.sh --apply --extension-dir ../../examples/enterprise-extension/deploy/k8s
 ```
 
-## Extracting into a Separate Private Repository
+## 独立成企业私有仓库
 
-To keep internal workers, corporate skills, and secrets completely outside upstream `tugantry`:
+若要将企业内部集成代码、私有 Skill 与运维脚本与开源 `tugantry` 完全分仓维护：
 
-1. Copy this directory into a sibling repository (for example `../my-company-tugantry/`).
-2. Copy [`../../scripts/render-plugins-manifest.py`](../../scripts/render-plugins-manifest.py) into `scripts/render-plugins-manifest.py` (or invoke `../tugantry/scripts/render-plugins-manifest.py`).
-3. Update the upstream base resource path in [`deploy/k8s/kustomization.yaml`](deploy/k8s/kustomization.yaml) from `../../../../deploy/k8s` to `../../../tugantry/deploy/k8s` (or a versioned remote Kustomize URL).
-4. Upgrade upstream `tugantry` freely via Git / container tags while maintaining your private workers and brand independently.
+1. 将本目录复制到同级私有仓库（例如 `../my-company-tugantry/`）。
+2. 复制 [`../../scripts/render-plugins-manifest.py`](../../scripts/render-plugins-manifest.py) 到私有仓库的 `scripts/`（或直接引用 `../tugantry/scripts/render-plugins-manifest.py`）。
+3. 将 [`deploy/k8s/kustomization.yaml`](deploy/k8s/kustomization.yaml) 中的基础资源路径从 `../../../../deploy/k8s` 改为 `../../../tugantry/deploy/k8s`（或固定版本的远程 Kustomize Git 地址）。
+4. 此后上游 `tugantry` 主仓可随时升级标签，公司定制能力零冲突独立演进。

@@ -149,6 +149,7 @@ locals {
   connector_frp_host_trimmed        = trimspace(var.connector_frp_host)
   connector_frp_addr_initial        = local.connector_frp_host_trimmed != "" ? local.connector_frp_host_trimmed : (local.public_domain_trimmed != "" ? local.public_domain_trimmed : "pending-clb-ip.tugantry.local")
   connector_downloads_image_trimmed = trimspace(var.connector_downloads_image)
+  android_downloads_image_trimmed   = trimspace(var.android_downloads_image)
   backend_extra_volumes = concat(
     local.use_oidc_ca_mount ? [
       {
@@ -204,6 +205,8 @@ locals {
     (var.enable_connector_frp && local.apisix_enabled) ? "./connector-apisix-route.yaml" : "",
     var.enable_connector_downloads ? "./base/connector-downloads.yaml" : "",
     (var.enable_connector_downloads && local.apisix_enabled) ? "./connector-downloads-apisix-policy.yaml" : "",
+    var.enable_android_downloads ? "./base/android-downloads.yaml" : "",
+    (var.enable_android_downloads && local.apisix_enabled) ? "./android-downloads-apisix-policy.yaml" : "",
     var.enable_network_policy ? "./base/network-policy.yaml" : "",
     "./storage.yaml",
   ])
@@ -259,6 +262,9 @@ locals {
     ] : [],
     (var.enable_connector_downloads && local.effective_image_pull_secret_name != "") ? [
       { path = "patches/connector-downloads-pull-secrets.yaml" }
+    ] : [],
+    (var.enable_android_downloads && local.effective_image_pull_secret_name != "") ? [
+      { path = "patches/android-downloads-pull-secrets.yaml" }
     ] : [],
     !var.use_external_database ? [
       {
@@ -391,6 +397,11 @@ locals {
     trimspace(var.connector_mac_arm64_download_url) != "" ? { CONNECTOR_MAC_ARM64_DOWNLOAD_URL = trimspace(var.connector_mac_arm64_download_url) } : {},
     trimspace(var.connector_mac_x64_download_url) != "" ? { CONNECTOR_MAC_X64_DOWNLOAD_URL = trimspace(var.connector_mac_x64_download_url) } : {},
     trimspace(var.connector_win_x64_download_url) != "" ? { CONNECTOR_WIN_X64_DOWNLOAD_URL = trimspace(var.connector_win_x64_download_url) } : {},
+    var.enable_android_downloads ? {
+      ANDROID_DOWNLOADS_MANIFEST_URL = "http://tugantry-android-downloads:8080/downloads/android/manifest.json"
+    } : {},
+    trimspace(var.android_version) != "" ? { ANDROID_VERSION = trimspace(var.android_version) } : {},
+    trimspace(var.android_download_url) != "" ? { ANDROID_DOWNLOAD_URL = trimspace(var.android_download_url) } : {},
     (local.apisix_enabled && var.enable_apisix_egress) ? {
       ALLOW_PRIVATE_INTEGRATION_ENDPOINTS = "true"
       ZHIHU_BASE_URL                      = "http://${var.apisix_release_name}-gateway.${var.apisix_namespace}.svc/egress/zhihu"
@@ -805,6 +816,13 @@ resource "local_file" "kustomization" {
           newName = local.connector_downloads_image_trimmed != "" ? element(try(regex("^(.+):([^:/]+)$", local.connector_downloads_image_trimmed), [local.connector_downloads_image_trimmed, var.image_tag]), 0) : "${local.effective_image_registry}/tugantry-connector-downloads"
           newTag  = local.connector_downloads_image_trimmed != "" ? element(try(regex("^(.+):([^:/]+)$", local.connector_downloads_image_trimmed), [local.connector_downloads_image_trimmed, var.image_tag]), 1) : var.image_tag
         }
+      ] : [],
+      var.enable_android_downloads ? [
+        {
+          name    = "ghcr.io/tugantry/tugantry-android-downloads"
+          newName = local.android_downloads_image_trimmed != "" ? element(try(regex("^(.+):([^:/]+)$", local.android_downloads_image_trimmed), [local.android_downloads_image_trimmed, var.image_tag]), 0) : "${local.effective_image_registry}/tugantry-android-downloads"
+          newTag  = local.android_downloads_image_trimmed != "" ? element(try(regex("^(.+):([^:/]+)$", local.android_downloads_image_trimmed), [local.android_downloads_image_trimmed, var.image_tag]), 1) : var.image_tag
+        }
       ] : []
     )
     patches = local.kustomize_patches
@@ -896,6 +914,18 @@ resource "local_file" "patch_ingress" {
                       backend = {
                         service = {
                           name = "tugantry-connector-downloads"
+                          port = { number = 8080 }
+                        }
+                      }
+                    },
+                  ] : [],
+                  var.enable_android_downloads ? [
+                    {
+                      path     = "/downloads/android"
+                      pathType = "Prefix"
+                      backend = {
+                        service = {
+                          name = "tugantry-android-downloads"
                           port = { number = 8080 }
                         }
                       }
@@ -1156,6 +1186,27 @@ resource "local_file" "patch_connector_downloads_pull_secrets" {
   })
 }
 
+resource "local_file" "patch_android_downloads_pull_secrets" {
+  count           = (var.enable_android_downloads && local.effective_image_pull_secret_name != "") ? 1 : 0
+  filename        = "${local.generated_k8s_dir}/patches/android-downloads-pull-secrets.yaml"
+  file_permission = "0644"
+  content = yamlencode({
+    apiVersion = "apps/v1"
+    kind       = "Deployment"
+    metadata = {
+      name      = "tugantry-android-downloads"
+      namespace = "tugantry"
+    }
+    spec = {
+      template = {
+        spec = {
+          imagePullSecrets = [{ name = local.effective_image_pull_secret_name }]
+        }
+      }
+    }
+  })
+}
+
 resource "local_file" "connector_apisix_route" {
   count           = (var.enable_connector_frp && local.apisix_enabled) ? 1 : 0
   filename        = "${local.generated_k8s_dir}/connector-apisix-route.yaml"
@@ -1203,6 +1254,34 @@ resource "local_file" "connector_downloads_apisix_policy" {
           group = ""
           kind  = "Service"
           name  = "tugantry-connector-downloads"
+        }
+      ]
+      timeout = {
+        connect = "60s"
+        read    = "3600s"
+        send    = "3600s"
+      }
+    }
+  })
+}
+
+resource "local_file" "android_downloads_apisix_policy" {
+  count           = (var.enable_android_downloads && local.apisix_enabled) ? 1 : 0
+  filename        = "${local.generated_k8s_dir}/android-downloads-apisix-policy.yaml"
+  file_permission = "0644"
+  content = yamlencode({
+    apiVersion = "apisix.apache.org/v1alpha1"
+    kind       = "BackendTrafficPolicy"
+    metadata = {
+      name      = "tugantry-android-downloads-timeouts"
+      namespace = var.namespace
+    }
+    spec = {
+      targetRefs = [
+        {
+          group = ""
+          kind  = "Service"
+          name  = "tugantry-android-downloads"
         }
       ]
       timeout = {
@@ -1414,6 +1493,7 @@ resource "local_sensitive_file" "deploy_env" {
     CONNECTOR_FRP_HOST=${jsonencode(local.connector_frp_host_trimmed)}
     CONNECTOR_FRP_PORT=${jsonencode(tostring(var.connector_frp_port))}
     ENABLE_CONNECTOR_DOWNLOADS=${jsonencode(tostring(var.enable_connector_downloads))}
+    ENABLE_ANDROID_DOWNLOADS=${jsonencode(tostring(var.enable_android_downloads))}
     ENABLE_WORKERS=${jsonencode(tostring(var.enable_workers))}
     ENABLE_VIDEO_LIBRARY=${jsonencode(tostring(var.enable_workers && var.enable_video_library))}
     WORKER_IMAGE_TAG=${jsonencode(local.effective_worker_tag)}
