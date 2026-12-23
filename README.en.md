@@ -12,6 +12,8 @@
 
 TuGantry has been deployed and running in Tuniu's production environment with solid engineering maturity and practical results. We open-sourced the core platform so teams can self-host it freely, and we welcome community feedback, criticism, and contributions to help make it even better.
 
+> **Built Entirely by Coding Agents**: The entire codebase was developed end-to-end by **Coding Agents**, with no hand-written code. We also recommend using Agents both when **deploying** TuGantry and when **modifying or customizing** the codebase—the repository includes [AGENTS.md](AGENTS.md) guidelines alongside automated test suites and safety-invariant checks so Agents can deploy and iterate on changes reliably.
+
 ---
 
 ## Design Philosophy & Architecture Choices
