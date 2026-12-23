@@ -54,16 +54,17 @@ async function files(path, suffix) {
 }
 
 export class NavigationStore {
-  static async open(workspace, { allowedModels = [] } = {}) {
+  static async open(workspace, { allowedModels = [], defaultModelId = defaultCompanyModel } = {}) {
     const stateDir = join(workspace, ".tugantry", "state");
     await mkdir(stateDir, { recursive: true });
-    return new NavigationStore(workspace, new DatabaseSync(join(stateDir, "navigation.db")), { allowedModels });
+    return new NavigationStore(workspace, new DatabaseSync(join(stateDir, "navigation.db")), { allowedModels, defaultModelId });
   }
 
-  constructor(workspace, db, { allowedModels = [] } = {}) {
+  constructor(workspace, db, { allowedModels = [], defaultModelId = defaultCompanyModel } = {}) {
     this.workspace = workspace;
     this.db = db;
     this.allowedModels = Array.isArray(allowedModels) ? allowedModels.filter(Boolean) : [];
+    this.defaultModelId = typeof defaultModelId === "string" && defaultModelId.trim() ? defaultModelId.trim() : defaultCompanyModel;
     const isUpToDate = (() => {
       try {
         const version = db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get()?.value;
@@ -132,8 +133,11 @@ export class NavigationStore {
     db.exec("UPDATE archived_tasks SET reasoning_effort='high' WHERE model_id NOT IN ('gpt-6.2-astra','gpt-6-astra','gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna','gpt-5.5','gpt-5.4-mini','gpt-5.3-codex-spark') AND reasoning_effort<>'high'");
   }
 
-  setAllowedModels(allowedModels = []) {
+  setAllowedModels(allowedModels = [], defaultModelId) {
     this.allowedModels = Array.isArray(allowedModels) ? allowedModels.filter(Boolean) : [];
+    if (typeof defaultModelId === "string" && defaultModelId.trim()) {
+      this.defaultModelId = defaultModelId.trim();
+    }
   }
 
   close() { this.db.close(); }
@@ -197,7 +201,7 @@ export class NavigationStore {
     return [...grouped.values()];
   }
 
-  createProject(name, engine = "pi", modelId = "deepseek-flash", reasoningEffort) {
+  createProject(name, engine = "pi", modelId = this.defaultModelId, reasoningEffort) {
     name = validName(name, "project"); const createdAt = now();
     ({ engine, modelId } = validAgentModel(engine, modelId, this.allowedModels));
     return this.transaction(() => {
@@ -215,7 +219,7 @@ export class NavigationStore {
     return result.changes === 1 ? this.projectRow(projectID) || this.projectRow(projectID, true) : null;
   }
 
-  createTask(projectID, name, engine = "pi", modelId = "deepseek-flash", reasoningEffort, objectType = "", objectId = "") {
+  createTask(projectID, name, engine = "pi", modelId = this.defaultModelId, reasoningEffort, objectType = "", objectId = "") {
     const labels = { member: "会员", order: "订单", product: "产品" };
     objectId = String(objectId).trim();
     if (objectType === "direct") objectType = "";
@@ -347,7 +351,7 @@ export class NavigationStore {
     if (!idPattern.test(task?.id) || !keyPattern.test(task?.key) || !idPattern.test(projectID) || !this.projectRow(projectID)) return;
     const table = archived ? "archived_tasks" : "tasks";
     if (this.db.prepare("SELECT 1 FROM tasks WHERE id=? OR task_key=? UNION SELECT 1 FROM archived_tasks WHERE id=? OR task_key=?").get(task.id, task.key, task.id, task.key)) return;
-    const { engine, modelId } = validAgentModel(task.engine, task.modelId, this.allowedModels);
+    const { engine, modelId } = validAgentModel(task.engine, task.modelId || this.defaultModelId, this.allowedModels);
     if (task.objectType && (!['member', 'order', 'product'].includes(task.objectType) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(task.objectId || ''))) throw new Error('invalid_task_object');
     if (archived) this.db.prepare(`INSERT INTO ${table}(id,task_key,project_id,name,engine,model_id,reasoning_effort,created_at,archived_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(task.id, task.key, projectID, validName(task.name, "task"), engine, modelId, reasoningEffortForModel(modelId, task.reasoningEffort), task.createdAt || now(), task.archivedAt || now());
     else this.db.prepare(`INSERT INTO ${table}(id,task_key,project_id,name,engine,model_id,reasoning_effort,created_at) VALUES(?,?,?,?,?,?,?,?)`).run(task.id, task.key, projectID, validName(task.name, "task"), engine, modelId, reasoningEffortForModel(modelId, task.reasoningEffort), task.createdAt || now());
@@ -378,8 +382,8 @@ export class NavigationStore {
     const exists = this.db.prepare("SELECT 1 FROM tasks WHERE task_key=? UNION SELECT 1 FROM archived_tasks WHERE task_key=?").get(taskKey, taskKey);
     if (exists) return;
     const taskID = id(); const createdAt = now();
-    if (archived) this.db.prepare("INSERT INTO archived_tasks(id,task_key,project_id,name,engine,model_id,created_at,archived_at) VALUES(?,?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, `恢复任务 ${taskKey}`, "pi", "deepseek-flash", createdAt, createdAt);
-    else this.db.prepare("INSERT INTO tasks(id,task_key,project_id,name,engine,model_id,created_at) VALUES(?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, `恢复任务 ${taskKey}`, "pi", "deepseek-flash", createdAt);
+    if (archived) this.db.prepare("INSERT INTO archived_tasks(id,task_key,project_id,name,engine,model_id,created_at,archived_at) VALUES(?,?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, `恢复任务 ${taskKey}`, "pi", this.defaultModelId, createdAt, createdAt);
+    else this.db.prepare("INSERT INTO tasks(id,task_key,project_id,name,engine,model_id,created_at) VALUES(?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, `恢复任务 ${taskKey}`, "pi", this.defaultModelId, createdAt);
   }
 
   async recoverLegacySessions() {
@@ -391,7 +395,7 @@ export class NavigationStore {
       const projectKey = this.newKey("project"); const projectID = id(); const taskKey = this.newKey("task"); const taskID = id(); const createdAt = now();
       this.transaction(() => {
         this.db.prepare("INSERT INTO projects(id,project_key,name,created_at) VALUES(?,?,?,?)").run(projectID, projectKey, "恢复的早期会话", createdAt);
-        this.db.prepare("INSERT INTO tasks(id,task_key,project_id,name,engine,model_id,created_at) VALUES(?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, "恢复任务 1", "pi", "deepseek-flash", createdAt);
+        this.db.prepare("INSERT INTO tasks(id,task_key,project_id,name,engine,model_id,created_at) VALUES(?,?,?,?,?,?,?)").run(taskID, taskKey, projectID, "恢复任务 1", "pi", this.defaultModelId, createdAt);
         this.db.prepare("INSERT INTO metadata(key,value) VALUES('legacy_sessions_task',?)").run(`${projectKey}/${taskKey}`);
       });
       marker = `${projectKey}/${taskKey}`;

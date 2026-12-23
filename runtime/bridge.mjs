@@ -259,7 +259,7 @@ async function applyRuntimeLLMConfig(body = {}) {
   });
   for (const pendingTenant of tenants.values()) {
     const resolvedTenant = await Promise.resolve(pendingTenant).catch(() => null);
-    resolvedTenant?.navigation?.setAllowedModels?.(effectivePlatformModels);
+    resolvedTenant?.navigation?.setAllowedModels?.(effectivePlatformModels, modelId);
   }
   for (const id of [...workers.keys()]) {
     await unloadWorker(id).catch(() => {});
@@ -410,7 +410,7 @@ async function tenantFor(principal, domainUsername = "") {
   if (pending) return pending;
   pending = (async () => {
     const tenantWorkspace = runtimeTenantWorkspace(workspace, resourceKey, principal, localPrimaryPrincipal);
-    const navigation = await NavigationStore.open(tenantWorkspace, { allowedModels: effectivePlatformModels });
+    const navigation = await NavigationStore.open(tenantWorkspace, { allowedModels: effectivePlatformModels, defaultModelId: modelId });
     runtimeHealth.observeSync(navigation, { list: "navigation_list", taskRow: "navigation_task", taskByKey: "navigation_task" });
     await reconcileProjectRepositories(tenantWorkspace, navigation);
     const tenantNormalizer = (codexEnabled && modelProxyRelay && resourceKey === "*")

@@ -353,7 +353,13 @@ start() {
     LOCAL_QICHACHA_API_KEY_FILE=$(env_value LOCAL_QICHACHA_API_KEY_FILE)
     LOCAL_QICHACHA_API_KEY_FILE=${LOCAL_QICHACHA_API_KEY_FILE:-$HOME/secure/qichacha/api.key}
     LOCAL_QICHACHA_API_KEY_FILE=${LOCAL_QICHACHA_API_KEY_FILE/#\~/$HOME}
-    [[ -f "$LOCAL_QICHACHA_API_KEY_FILE" ]] || { echo "LOCAL_QICHACHA_API_KEY_FILE does not exist" >&2; exit 1; }
+    if [[ ! -f "$LOCAL_QICHACHA_API_KEY_FILE" ]]; then
+      install -d -m 700 "$root/.local-secrets/runtime-auth/qichacha"
+      LOCAL_QICHACHA_API_KEY_FILE="$root/.local-secrets/runtime-auth/qichacha/api-key"
+      : >"$LOCAL_QICHACHA_API_KEY_FILE"
+      chmod 600 "$LOCAL_QICHACHA_API_KEY_FILE"
+      echo "LOCAL_QICHACHA_API_KEY_FILE not found; using empty placeholder (Qichacha skill will stay unconfigured)" >&2
+    fi
     LOCAL_ZHIHU_ACCESS_SECRET_FILE=$(env_value LOCAL_ZHIHU_ACCESS_SECRET_FILE)
     LOCAL_ZHIHU_ACCESS_SECRET_FILE=${LOCAL_ZHIHU_ACCESS_SECRET_FILE:-$HOME/secure/zhihu/api.key}
     LOCAL_ZHIHU_ACCESS_SECRET_FILE=${LOCAL_ZHIHU_ACCESS_SECRET_FILE/#\~/$HOME}
