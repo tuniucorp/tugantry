@@ -217,13 +217,13 @@ func (s *Server) resolveConnectorConfig(ctx context.Context) effectiveConnectorC
 			if eff.Version == "" && manifest.Version != "" && len(manifest.Version) <= 40 {
 				eff.Version = manifest.Version
 			}
-			if eff.MacArm64DownloadURL == "" && manifest.MacArm64URL != "" && validConnectorDownloadURL(manifest.MacArm64URL) {
+			if eff.MacArm64DownloadURL == "" && manifest.MacArm64URL != "" && validClientDownloadURL(manifest.MacArm64URL) {
 				eff.MacArm64DownloadURL = manifest.MacArm64URL
 			}
-			if eff.MacX64DownloadURL == "" && manifest.MacX64URL != "" && validConnectorDownloadURL(manifest.MacX64URL) {
+			if eff.MacX64DownloadURL == "" && manifest.MacX64URL != "" && validClientDownloadURL(manifest.MacX64URL) {
 				eff.MacX64DownloadURL = manifest.MacX64URL
 			}
-			if eff.WinX64DownloadURL == "" && manifest.WinX64URL != "" && validConnectorDownloadURL(manifest.WinX64URL) {
+			if eff.WinX64DownloadURL == "" && manifest.WinX64URL != "" && validClientDownloadURL(manifest.WinX64URL) {
 				eff.WinX64DownloadURL = manifest.WinX64URL
 			}
 		}
@@ -294,23 +294,27 @@ type connectorDownloadsManifest struct {
 	WinX64URL   string `json:"winX64Url"`
 }
 
-func fetchConnectorDownloadsManifest(ctx context.Context, manifestURL string) (connectorDownloadsManifest, bool) {
+func fetchDownloadsManifestJSON(ctx context.Context, manifestURL string, target any) bool {
 	reqCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, manifestURL, nil)
 	if err != nil {
-		return connectorDownloadsManifest{}, false
+		return false
 	}
 	resp, err := connectorDownloadsManifestClient.Do(req)
 	if err != nil {
-		return connectorDownloadsManifest{}, false
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return connectorDownloadsManifest{}, false
+		return false
 	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(target) == nil
+}
+
+func fetchConnectorDownloadsManifest(ctx context.Context, manifestURL string) (connectorDownloadsManifest, bool) {
 	var manifest connectorDownloadsManifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&manifest); err != nil {
+	if !fetchDownloadsManifestJSON(ctx, manifestURL, &manifest) {
 		return connectorDownloadsManifest{}, false
 	}
 	manifest.Version = strings.TrimSpace(manifest.Version)
@@ -320,7 +324,7 @@ func fetchConnectorDownloadsManifest(ctx context.Context, manifestURL string) (c
 	return manifest, true
 }
 
-func validConnectorDownloadURL(raw string) bool {
+func validClientDownloadURL(raw string) bool {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return true
@@ -619,7 +623,7 @@ func (s *Server) putConnectorConfig(w http.ResponseWriter, r *http.Request) {
 	macX64 := strings.TrimSpace(input.MacX64DownloadURL)
 	winX64 := strings.TrimSpace(input.WinX64DownloadURL)
 
-	if len(version) > 40 || !validConnectorDownloadURL(macArm64) || !validConnectorDownloadURL(macX64) || !validConnectorDownloadURL(winX64) {
+	if len(version) > 40 || !validClientDownloadURL(macArm64) || !validClientDownloadURL(macX64) || !validClientDownloadURL(winX64) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_connector_config", "message": "下载链接或版本号无效（需为 /downloads/ 站内路径或 https:// 地址）"})
 		return
 	}

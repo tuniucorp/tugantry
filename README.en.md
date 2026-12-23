@@ -23,7 +23,7 @@ TuGantry keeps its own codebase focused and minimal—concentrating strictly on 
 
 | Layer | Open-Source / Cloud Component | Role & Integration |
 | :--- | :--- | :--- |
-| **Compute & Tenant Isolation** | **Kubernetes** + **Cloud CSI Block Storage (`Retain`)** | `RUNTIME_MODE=kubernetes` provisions a dedicated StatefulSet and `10 GiB` `ReadWriteOnce` PVC per user; idle pods scale to `0` automatically and resume `/workspace` in seconds |
+| **Compute & Tenant Isolation** | **Kubernetes** + **Cloud CSI Block Storage (`Retain` + optional `VolumeSnapshot`)** | `RUNTIME_MODE=kubernetes` provisions a dedicated StatefulSet and `10 GiB` `ReadWriteOnce` PVC per user; idle pods scale to `0` automatically, resume `/workspace` in seconds, and optionally support daily CSI snapshots (`tugantry-storage-controller`) |
 | **Ingress & Egress Gateway** | **Apache APISIX** (etcd-free `yaml` mode + Ingress Controller) + **CLB / NAT** | Handles HTTPS, unbuffered SSE streaming (`3600s` timeouts), Connector FRP TCP `:7000` tunneling, and optional `key-auth` / domain-audited `/egress/*` outbound API routing |
 | **SSO / Identity** | **Keycloak 26** (or external **OIDC IdP**) | Bundled out of the box with PKCE, role mapping, and user lifecycle management at `/auth/admin`—or seamlessly bypassed when pointing `oidc_issuer` at your corporate IdP |
 | **LLM Routing Gateway** | **LiteLLM Proxy** | Isolates upstream provider keys inside `tugantry-litellm-secrets`, issues per-user Virtual Keys, and tracks 30-day token usage & prompt cache hit rates |
@@ -39,6 +39,20 @@ A critical requirement for enterprise developers is **integrating internal data 
 - **Internal System APIs**: Wrap actions and capabilities from internal systems (internal admin consoles, OA, CRM, ticketing, approvals, etc.) so users can invoke them straight from Agent conversations with proper approval boundaries.
 
 From Tuniu's production experience, exposing internal system capabilities to Agents through standardized APIs and data interfaces removes the friction of switching across legacy UIs—freeing teams from heavy interface dependence and making daily operations significantly faster and more convenient.
+
+### 4. Runtime Design Philosophy: Proven Open-Source Agents & Per-User Pod + Dedicated Storage
+
+TuGantry's execution layer is shaped around two pragmatic choices:
+
+- **Reuse Open-Source Agent Frameworks (Pi & Codex) Instead of Building Another Agent**: Runtime currently supports two selectable execution engines—**Pi** and **Codex**. Rather than writing a custom agent loop from scratch, TuGantry builds on proven open-source agent frameworks while standardizing credential isolation, workspace mounting, and controlled CLI shims around them. This directly fulfills our *"minimal core, maximize reuse of existing open-source building blocks"* philosophy. The runtime abstraction can accommodate additional agent engines in the future, though Pi and Codex already cover the vast majority of real-world engineering and productivity workloads.
+- **Why Kubernetes with Per-Employee Pod + Dedicated Storage**:
+  - **Strong Tenant Isolation Alongside Shared Backend Services**: Running a dedicated Runtime Pod per user in Kubernetes provides clean execution and permission isolation, while still allowing users to share centralized backend infrastructure (model gateway, SSO identity, object storage, and pre-integrated platform Skills and enterprise data/API connectors)—eliminating the setup burden for individual employees configuring skills and data APIs on their own.
+  - **Why Dedicated Per-User Storage (PVC) Matters**: Every user needs a persistent workspace disk of their own so conversation history, Git worktrees, and generated artifacts stay durably stored in their own volume—allowing idle Pods to scale cleanly to zero and seamlessly re-mount the exact workspace state on resume.
+  - **Daily Cloud CSI Snapshot Backups (Off by Default, Opt-In)**: TuGantry includes built-in daily PVC snapshotting and snapshot-backed restore via Kubernetes CSI `VolumeSnapshot` ([storage-controller](backend/cmd/storage-controller/main.go)), supporting Volcengine (`ebs.csi.volcengine.com`), Tencent Cloud (`com.tencent.cloud.csi.cbs`), Alibaba Cloud (`diskplugin.csi.alibabacloud.com`), and AWS (`ebs.csi.amazonaws.com`). When enabled, it staggers snapshots for idle/detached user PVCs daily during `03:00–04:00` (`Asia/Shanghai`), retains all 7 daily recovery points plus 1 weekly point for the preceding 4 ISO weeks, and keeps `RUNTIME_STORAGE_DELETE_ENABLED="false"` by default (snapshots only, without deleting source PVCs). To keep minimal deployments free of extra snapshot charges and CRD prerequisites, this feature is **disabled by default** and can be enabled as follows:
+    - **Volcengine VKE** ([deploy/volcengine/vke/](deploy/volcengine/vke/README.en.md)): set `enable_storage_lifecycle = true` in `terraform.tfvars` (automatically installs the VKE `snapshot-controller` addon, `VolumeSnapshotClass`, and controller).
+    - **Tencent Cloud TKE** ([deploy/tencentcloud/tke/](deploy/tencentcloud/tke/README.en.md)): ensure CSI Snapshot CRDs are installed on the cluster, then set `enable_storage_lifecycle_controller = true` in `terraform.tfvars`.
+    - **Alibaba Cloud ACK** ([deploy/alicloud/ack/](deploy/alicloud/ack/README.en.md)): set `enable_storage_lifecycle = true` in `terraform.tfvars` (`variables.tf` defaults to `false`; enabled in `terraform.tfvars.example`).
+    - **Generic Kubernetes** ([deploy/k8s/](deploy/k8s/storage-controller.yaml)): ensure a matching `VolumeSnapshotClass` exists, set `RUNTIME_STORAGE_LIFECYCLE_ENABLED: "true"` in [deploy/k8s/configmap.yaml](deploy/k8s/configmap.yaml), align `RUNTIME_SNAPSHOT_CLASS` in `storage-controller.yaml`, and include `storage-controller.yaml` in `kustomization.yaml`.
 
 ---
 
@@ -105,6 +119,7 @@ With bundled LiteLLM Proxy context-cache telemetry, token costs remain completel
 - **Zero-Code Declarative Plugin Framework**: Mount internal enterprise CLIs, APIs, and isolated HTTP ToolWorkers via `TUGANTRY_PLUGINS_FILE` / `TUGANTRY_PLUGINS_JSON`, plus runtime brand/logo overrides (`APP_BRAND_*`) without modifying core code (see [Plugin Extension Guide](docs/en/plugins.md) and runnable [`examples/enterprise-extension/`](examples/enterprise-extension/README.en.md)).
 - **Isolated Sidecar Workers**: Optional sidecars for headless Chromium screenshots & PDF rendering (`browser/`, using only open-source APT fonts; see [browser/FONTS.en.md](browser/FONTS.en.md)), charts (`workers/chart-worker/`), document conversion (`workers/markitdown-worker/`), audio/video processing (`workers/media-worker/`), OCR, and messaging bots.
 - **Local Computer Connector (`connector/`)**: Cross-platform Tauri desktop client paired via Device Code Flow and FRP over TLS so tasks can drive a user's local browser and transfer files with explicit Web UI FRP/download configuration (no hardcoded internal domains).
+- **Android Mobile App (`android/`)**: Open-source Kotlin + hardened `WebView` Android client supporting self-hosted HTTPS origins, automatic OIDC SSO detection, explicit user-confirmed `SHA-256` certificate pinning for bare-IP/self-signed clusters, `tugantry://connect` deep links, and optional in-cluster APK hosting via `enable_android_downloads` / Web Settings.
 - **Automation API & Outbound SSRF Guard**: Scoped Bearer Automation API ([Automation API](docs/en/automation-api.md)) and dial-time IP validation in `backend/internal/netguard/` blocking loopback, link-local metadata, and private IP ranges unless explicitly allowed.
 
 ## Production Architecture (Kubernetes Multi-Tenant PVC + Enterprise Stack)
@@ -134,6 +149,7 @@ For architecture details, Kubernetes deployment, and contribution guidelines, se
 - `runtime/` — Node.js Pi / Codex Agent Runtime kernel, controlled CLI proxies, and built-in skills
 - `browser/` — Isolated Chromium screenshot and PDF rendering worker (APT open-source fonts: `fonts-wqy-microhei`, `fonts-dejavu-core`; see [browser/FONTS.en.md](browser/FONTS.en.md))
 - `connector/` — Tauri desktop Local Computer Connector (local browser automation + file transfer over FRP TLS; [connector/README.en.md](connector/README.en.md))
+- `android/` — Open-source Android client app (self-hosted HTTPS origin setup, certificate fingerprint pinning, and `/downloads/android` APK hosting; [android/README.en.md](android/README.en.md))
 - `workers/` — Optional isolated execution workers (`*-worker/`, `*-adapter/`, `worker-lib/`)
 - `deploy/k8s/`, `deploy/volcengine/vke/`, `deploy/tencentcloud/tke/`, `deploy/alicloud/ack/` — Generic Kubernetes deployment manifests (Kustomize), plus Volcengine VKE, Tencent Cloud TKE, and Alibaba Cloud ACK Terraform/OpenTofu + Apache APISIX + CR production templates
 - `examples/enterprise-extension/` — Complete runnable enterprise customization example (custom branding/logo, declarative Skills, isolated HTTP worker, Kustomize overlay, VKE integration, and CI pipeline)

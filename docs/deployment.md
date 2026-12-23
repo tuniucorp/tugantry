@@ -59,12 +59,13 @@
 - `secret.example.yaml`：密钥模板（复制并填入真实值后应用，切勿直接提交实密）
 - `postgres.yaml` / `litellm.yaml` / `backend.yaml` / `frontend.yaml` / `ingress.yaml`（默认内置自建 LiteLLM Proxy，挂载 `deploy/litellm/config.yaml` 并复用 PostgreSQL `?schema=litellm` 隔离库表）
 - `runtime-image-cache.yaml`：在每台 Linux 工作节点常驻预拉取 `tugantry-runtime-pi`、`tugantry-runtime-codex`、`tugantry-browser` 镜像的 DaemonSet，避免员工首次唤醒容器时拉取超时
-- `network-policy.yaml` / `storage-controller.yaml` / `connector-frps.yaml`：可选的基础网络策略、CSI 快照冷存生命周期控制器，以及本地电脑连接器 FRP 中继与鉴权插件清单（启用前需准备 TLS Secret `tugantry-connector-frp-tls` 与 `tugantry-connector-secrets`）
+- `network-policy.yaml` / `storage-controller.yaml` / `connector-frps.yaml` / `android-downloads.yaml`：可选的基础网络策略、CSI 快照冷存生命周期控制器、本地电脑连接器 FRP 中继与鉴权插件清单（启用前需准备 TLS Secret `tugantry-connector-frp-tls` 与 `tugantry-connector-secrets`），以及 Android APK 静态下载托管服务（`/downloads/android`）
 - `kustomization.yaml`：镜像标签与资源入口
 
-### 可选：本地电脑连接器（Local Computer Connector）
+### 可选：本地电脑连接器与 Android 客户端
 
-无需硬编码任何内部域名：管理员既可通过环境变量预置（`CONNECTOR_ENABLED=true`、`CONNECTOR_FRP_*`、`CONNECTOR_*_DOWNLOAD_URL`），也可直接进入 Web UI 的 **SKILLS 配置 → 本地电脑使用** 页面动态配置 FRP 服务端、可信 CA 证书、鉴权 Token 与各平台安装包下载链接。客户端打包与自定义服务器地址配对请见 [connector/README.md](../connector/README.md)。
+- **本地电脑连接器（Local Computer Connector）**：无需硬编码任何内部域名：管理员既可通过环境变量预置（`CONNECTOR_ENABLED=true`、`CONNECTOR_FRP_*`、`CONNECTOR_*_DOWNLOAD_URL`），也可直接进入 Web UI 的 **SKILLS 配置 → 本地电脑使用** 页面动态配置 FRP 服务端、可信 CA 证书、鉴权 Token 与各平台安装包下载链接。客户端打包与自定义服务器地址配对请见 [connector/README.md](../connector/README.md)。
+- **Android 手机端（`android/`）**：在 OpenTofu 中开启 `enable_android_downloads = true`（或配置 `ANDROID_DOWNLOADS_MANIFEST_URL` / `ANDROID_DOWNLOAD_URL` / `ANDROID_VERSION`）后，集群会在 `/downloads/android/` 托管签名 APK 与安装引导页；管理员也可在 Web UI **设置 → 手机客户端（Android）** 中覆写下载链接，用户可直接复制服务器地址或通过 `tugantry://connect` 一键填入连接。详情见 [android/README.md](../android/README.md)。
 
 部署与安全校验步骤：
 

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>安卓安全区布局回归</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;color:#17211c;font:16px sans-serif;background:white}
+.mobile-status-area{position:fixed;z-index:100;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:#fff;pointer-events:none}
+.app{height:100vh;height:100dvh;display:grid;grid-template-rows:56px minmax(0,1fr) auto;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid #dce3db}
+header button{background:transparent;color:#17211c;border:0;padding:8px;font-size:20px}
+.conversation{overflow:auto;padding:20px 12px}.message{margin:20px 0 20px auto;padding:10px 16px;max-width:88%;background:#e9f2ed;border-radius:20px;white-space:pre-wrap;line-height:1.75}
+.composer{margin:0 14px 8px;padding:12px;border:1px solid #dce3db;border-radius:15px}.composer textarea{display:block;width:100%;height:64px;border:0;font:inherit;resize:none}.controls{display:flex;justify-content:space-between;align-items:center}.controls button{border:0;padding:8px 16px;border-radius:10px;background:#0b6b47;color:#fff;font:inherit}
+</style>
+<main class="app"><span class="mobile-status-area"></span><header><button id="menu" aria-label="打开导航">☰</button><strong>安卓布局验证</strong></header>
+<section class="conversation"><div class="message">这是用于手机布局验证的说明。
+
+验证顶部导航与任务标题是否可见。
+验证长内容保持在独立的滚动区域。
+验证输入框在键盘弹出、收起后正常恢复。
+
+本页只使用本地模拟内容，不连接业务服务。</div></section>
+<form class="composer"><textarea placeholder="输入工作请求…"></textarea><div class="controls"><span>＋　目标</span><button type="button">发送</button></div></form></main></html>

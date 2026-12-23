@@ -23,7 +23,7 @@ TuGantry 坚持**保持核心代码最精简**的设计原则——只聚焦做�
 
 | 层次 | 选用的开源/云原生组件 | 承担职责与融合方式 |
 | :--- | :--- | :--- |
-| **算力与租户隔离** | **Kubernetes** + **云厂商 CSI 云盘（`Retain`）** | 基于 `RUNTIME_MODE=kubernetes` 为每位用户动态创建独立 StatefulSet 与 `10 GiB` `ReadWriteOnce` PVC；空闲自动缩容为 `0` 释放算力，唤醒时秒级挂载恢复 `/workspace` |
+| **算力与租户隔离** | **Kubernetes** + **云厂商 CSI 云盘（`Retain` + 可选 `VolumeSnapshot`）** | 基于 `RUNTIME_MODE=kubernetes` 为每位用户动态创建独立 StatefulSet 与 `10 GiB` `ReadWriteOnce` PVC；空闲自动缩容为 `0` 释放算力，唤醒时秒级挂载恢复 `/workspace`，并可按需开启每日 CSI 云盘快照备份（`tugantry-storage-controller`） |
 | **统一网关与出口** | **Apache APISIX**（`yaml` 无 `etcd` 模式 + Ingress Controller）+ **公网 CLB / NAT** | 统一承接 Web/SSE 长连接流式输出（关闭缓冲 + `3600s` 超时）、Connector TCP `:7000` 隧道，以及可选带 `key-auth` 与白名单审计的 `/egress/*` 第三方集成出口代理 |
 | **身份认证（SSO）** | **Keycloak 26**（或企业已有标准 **OIDC IdP**） | 默认开箱即用内置 Keycloak（`/auth/admin` 管理员工账号与角色），支持 PKCE 与角色权限映射；企业已有 Okta / Keycloak / Authelia 时仅需填入 `oidc_issuer` 即可自动切换 |
 | **大模型路由网关** | **LiteLLM Proxy** | 独立隔离上游模型 Key（仅存在于 `tugantry-litellm-secrets`），为每位员工动态签发独立 Virtual Key，自动提供 30 天 Token 用量与上下文缓存命中统计 |
@@ -39,6 +39,20 @@ TuGantry 坚持**保持核心代码最精简**的设计原则——只聚焦做�
 - **内部系统 API 接入**：能够将企业内部系统（如内部研发/运维管理系统、OA、CRM、工单与审批系统等）的操作与功能封装接入，在 Agent 内直接发起查询、执行操作并进行人工确认流转。
 
 从途牛的生产实践经验来看，将大量原有内部系统的能力通过 API 与数据接口接入 Agent 后，员工无需在多个后台页面间反复切换，可以显著摆脱对传统操作界面的依赖，日常使用与协作会变得非常便捷。
+
+### 4. Runtime 设计理念：复用成熟开源 Agent 与「每员工独立 Pod + 独立存储」架构
+
+在 Agent Runtime 的选型与运行架构设计上，TuGantry 同样遵循以下两个核心原则：
+
+- **复用开源 Agent 框架（Pi 与 Codex），不重复重写 Agent**：目前的 Runtime 提供了 **Pi** 和 **Codex** 两个可选执行引擎。我们并没有重新开发一套独立的 Agent 内核，而是直接复用社区现有成熟的开源 Agent 框架能力，并在外围统一做好凭证隔离、工作区挂载与受控 CLI 封装。这一方面贯彻了「极简核心、最大化复用现有开源组件」的理念；另一方面也保留了继续接入更多 Agent 框架的扩展空间（从目前生产实践来看，Pi 与 Codex 双引擎已足够满足绝大多数工程与办公场景需求）。
+- **为什么采用 K8s「每员工独立 Pod + 独立存储」架构**：
+  - **执行隔离与共享底座兼得**：在 Kubernetes 中为每位员工分配独立的 Runtime Pod 运行，既保证了不同员工之间任务执行、进程与权限边界的充分隔离，又能让所有用户共同复用集群内集中托管的共享后端服务（模型网关、OIDC 鉴权、对象存储以及平台侧统一预置的 Skills 与内部数据/API 网关），显著降低员工个人反复配置 Skill 与接入内网数据接口的门槛和复杂度。
+  - **专属持久化存储（独立 PVC）**：为每位员工单独配备一块持久化存储空间是非常必要的——员工的对话记录、代码分支以及各类中间与最终产物都能安全沉淀在自己的存储卷中；即使空闲时 Pod 自动缩容释放算力，恢复使用时仍可直接挂载同一块存储延续上下文与文件工作现场。
+  - **利用云底座 CSI 快照进行每日备份（默认关闭，可按需开启）**：TuGantry 已内置基于 Kubernetes CSI `VolumeSnapshot` 的每日云盘快照与按快照恢复能力（[storage-controller](backend/cmd/storage-controller/main.go)），原生兼容火山引擎（`ebs.csi.volcengine.com`）、腾讯云（`com.tencent.cloud.csi.cbs`）、阿里云（`diskplugin.csi.alibabacloud.com`）与 AWS（`ebs.csi.amazonaws.com`）。开启后控制器会在每天凌晨 `03:00–04:00`（`Asia/Shanghai`）对已缩容且卸载的员工 PVC 分散生成当日快照，默认保留最近 7 天每日恢复点及此前 4 周每周 1 个恢复点（`RUNTIME_STORAGE_DELETE_ENABLED="false"`，默认只备份不删盘）。为避免轻量化集群引入额外快照存储开销或缺少 CSI Snapshot CRD，该能力**默认保持关闭**，按以下方式即可打开：
+    - **火山引擎 VKE**（[deploy/volcengine/vke/](deploy/volcengine/vke/README.md)）：在 `terraform.tfvars` 中设置 `enable_storage_lifecycle = true`（将自动安装 VKE `snapshot-controller` 插件、创建 `VolumeSnapshotClass` 并部署控制器）。
+    - **腾讯云 TKE**（[deploy/tencentcloud/tke/](deploy/tencentcloud/tke/README.md)）：确保集群已安装 CSI Snapshot CRD 后，在 `terraform.tfvars` 中设置 `enable_storage_lifecycle_controller = true`。
+    - **阿里云 ACK**（[deploy/alicloud/ack/](deploy/alicloud/ack/README.md)）：在 `terraform.tfvars` 中设置 `enable_storage_lifecycle = true`（`variables.tf` 默认 `false`，`terraform.tfvars.example` 中已开启示例）。
+    - **通用 Kubernetes**（[deploy/k8s/](deploy/k8s/storage-controller.yaml)）：确保集群已有对应的 `VolumeSnapshotClass`，将 [deploy/k8s/configmap.yaml](deploy/k8s/configmap.yaml) 中的 `RUNTIME_STORAGE_LIFECYCLE_ENABLED` 改为 `"true"`，核对 `storage-controller.yaml` 中的 `RUNTIME_SNAPSHOT_CLASS`，并将其加入 `kustomization.yaml` 部署。
 
 ---
 
@@ -107,6 +121,7 @@ TuGantry 原生兼容所有常见商用与开源模型接口，内置 LiteLLM �
 - **零侵入声明式插件与品牌定制框架**：通过 `TUGANTRY_PLUGINS_FILE` / `TUGANTRY_PLUGINS_JSON` 挂载企业内部 CLI、API 与隔离 HTTP ToolWorker，并通过 `APP_BRAND_*` 运行时覆盖品牌名称与 Logo（详见 [插件扩展指南](docs/plugins.md) 与可运行示例 [`examples/enterprise-extension/`](examples/enterprise-extension/README.md)）。
 - **独立隔离 Sidecar Workers**：可选挂载浏览器截图与 PDF 渲染（`browser/`，仅使用开源 APT 字体）、图表（`workers/chart-worker/`）、文档解析（`workers/markitdown-worker/`）、音视频处理（`workers/media-worker/`）、OCR 与常见三方渠道网关。
 - **本地电脑连接器（`connector/`）**：跨平台 Tauri 桌面客户端，通过设备授权码与 FRP over TLS 将用户本机浏览器与受控文件中转接入任务，支持在 Web UI（`SKILLS 配置 → 本地电脑使用`）动态配置服务端与下载链接，无内网域名硬编码。
+- **Android 手机端接入（`android/`）**：开源 Kotlin + 受限系统 `WebView` 移动客户端，支持接入任意自托管 HTTPS 集群、OIDC SSO 自动探测、纯 IP 自签名证书显式 `SHA-256` 指纹固定与 `tugantry://connect` 深度链接，并可通过 `enable_android_downloads` 与 Web UI「设置 → 手机客户端（Android）」托管下载 APK。
 - **个人自动化与出站 SSRF 防护**：提供受限 Scope 的 Bearer 自动化 API（[Automation API](docs/automation-api.md)），并通过 `backend/internal/netguard/` 在拨号期拦截未放行的私网、回环和云元数据地址。
 
 ## 生产架构：Kubernetes 多租户独立 PVC 与开源基础设施接入
@@ -137,6 +152,7 @@ make test-workers   # 运行独立 Worker 单元测试
 - `runtime/` — Node.js Pi / Codex Agent Runtime、受控 CLI 代理与内置 Skills
 - `browser/` — 隔离 Chromium 截图与 PDF 渲染 Worker（基于开源字体 `fonts-wqy-microhei`、`fonts-dejavu-core`；见 [browser/FONTS.md](browser/FONTS.md)）
 - `connector/` — 跨平台 Tauri 本地电脑连接器（经 FRP TLS 接入本地浏览器与文件中转，见 [connector/README.md](connector/README.md)）
+- `android/` — 开源 Android 移动端 App（自托管服务器配置、自签名证书 SHA-256 指纹固定与 `/downloads/android` APK 托管，见 [android/README.md](android/README.md)）
 - `workers/` — 可选独立执行 Worker（`*-worker/`、`*-adapter/`、`worker-lib/`）
 - `deploy/k8s/`、`deploy/volcengine/vke/`、`deploy/tencentcloud/tke/`、`deploy/alicloud/ack/` — 通用 Kubernetes 部署清单（Kustomize）与火山引擎 VKE、腾讯云 TKE、阿里云 ACK（OpenTofu/Terraform + APISIX + CR）生产编排模板
 - `examples/enterprise-extension/` — 企业私有化与二次开发完整示例模板（自定义品牌/Logo、声明式 Skill、隔离 ToolWorker、Kustomize/VKE 叠加编排与 CI 模板）

@@ -75,3 +75,39 @@ jobs:
             tofu -chdir="$dir" init -backend=false
             tofu -chdir="$dir" validate
           done
+
+  android:
+    name: Android Unit Tests & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Android build scripts
+        run: python3 -m py_compile android/scripts/create-signing-key.py android/scripts/build-release.py
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: yes | sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Run Android unit tests and lint
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest lintRelease

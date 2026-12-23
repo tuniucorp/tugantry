@@ -59,12 +59,13 @@ The `deploy/k8s/` directory provides Kustomize manifests for Kubernetes deployme
 - `secret.example.yaml`: Secret template (copy to `secret.yaml` externally; never commit live secrets)
 - `postgres.yaml` / `litellm.yaml` / `backend.yaml` / `frontend.yaml` / `ingress.yaml` (bundled self-hosted LiteLLM Proxy backed by `schema=litellm` inside PostgreSQL, plus [deploy/litellm/config.yaml](../../deploy/litellm/config.yaml))
 - `runtime-image-cache.yaml`: DaemonSet that pre-warms `tugantry-runtime-pi`, `tugantry-runtime-codex`, and `tugantry-browser` on every Linux worker node so first-login tenant Pods start quickly
-- `network-policy.yaml` / `storage-controller.yaml` / `connector-frps.yaml`: Optional baseline NetworkPolicies, CSI snapshot lifecycle controller, and Local Computer Connector FRP relay (`frps` + `/connector-frp-plugin`)
+- `network-policy.yaml` / `storage-controller.yaml` / `connector-frps.yaml` / `android-downloads.yaml`: Optional baseline NetworkPolicies, CSI snapshot lifecycle controller, Local Computer Connector FRP relay (`frps` + `/connector-frp-plugin`), and Android APK static downloads deployment (`/downloads/android`)
 - `kustomization.yaml`: Image overrides and resource composition
 
-### Optional: Local Computer Connector
+### Optional: Local Computer Connector & Android App
 
-You can configure the Local Computer Connector (`local-computer`) either via environment variables (`CONNECTOR_ENABLED=true`, `CONNECTOR_FRP_*`, `CONNECTOR_*_DOWNLOAD_URL`) or dynamically at runtime under **SKILLS -> 本地电脑使用** without hardcoding internal domains. See [connector/README.md](../../connector/README.en.md) for desktop client packaging and custom Server URL pairing.
+- **Local Computer Connector**: Configure `local-computer` either via environment variables (`CONNECTOR_ENABLED=true`, `CONNECTOR_FRP_*`, `CONNECTOR_*_DOWNLOAD_URL`) or dynamically at runtime under **SKILLS -> 本地电脑使用** without hardcoding internal domains. See [connector/README.md](../../connector/README.en.md) for desktop client packaging and custom Server URL pairing.
+- **Android Client App (`android/`)**: Set `enable_android_downloads = true` in OpenTofu (or configure `ANDROID_DOWNLOADS_MANIFEST_URL` / `ANDROID_DOWNLOAD_URL` / `ANDROID_VERSION`) to host signed APK installers under `/downloads/android/`, or configure custom external release URLs under Web **Settings -> 手机客户端（Android）**. See [android/README.en.md](../../android/README.en.md) for signing and CI release details.
 
 Deploy and verify security invariants:
 

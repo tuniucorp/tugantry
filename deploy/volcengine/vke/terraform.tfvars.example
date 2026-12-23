@@ -78,6 +78,10 @@ enable_connector_downloads = true
 # connector_mac_x64_download_url   = ""
 # connector_win_x64_download_url   = ""
 
+# Bundled Android APK installer downloads (/downloads/android):
+enable_android_downloads = true
+# android_download_url   = ""
+
 # Optional modular sidecar workers (markitdown, chart, media, ocr-adapter, qichacha, gcx, video-index, xiaohongshu)
 # enable_workers = true
 # worker_image_tag = "" # defaults to image_tag

@@ -176,6 +176,9 @@ type Config struct {
 	ConnectorMacArm64DownloadURL     string
 	ConnectorMacX64DownloadURL       string
 	ConnectorWinX64DownloadURL       string
+	AndroidVersion                   string
+	AndroidDownloadsManifestURL      string
+	AndroidDownloadURL               string
 
 	AppBrandName string
 	OTelTracesEndpoint string
@@ -329,6 +332,9 @@ func Load() (Config, error) {
 		ConnectorMacArm64DownloadURL:     strings.TrimSpace(os.Getenv("CONNECTOR_MAC_ARM64_DOWNLOAD_URL")),
 		ConnectorMacX64DownloadURL:       strings.TrimSpace(os.Getenv("CONNECTOR_MAC_X64_DOWNLOAD_URL")),
 		ConnectorWinX64DownloadURL:       strings.TrimSpace(os.Getenv("CONNECTOR_WIN_X64_DOWNLOAD_URL")),
+		AndroidVersion:                   strings.TrimSpace(os.Getenv("ANDROID_VERSION")),
+		AndroidDownloadsManifestURL:      strings.TrimSpace(os.Getenv("ANDROID_DOWNLOADS_MANIFEST_URL")),
+		AndroidDownloadURL:               strings.TrimSpace(os.Getenv("ANDROID_DOWNLOAD_URL")),
 		AppBrandName:                     env("APP_BRAND_NAME", env("NEXT_PUBLIC_APP_BRAND_NAME", "TuGantry")),
 		OTelTracesEndpoint:               strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")),
 		ObjectStorageEndpoint:            strings.TrimRight(strings.TrimSpace(os.Getenv("OBJECT_STORAGE_ENDPOINT")), "/"),
@@ -701,11 +707,11 @@ func Load() (Config, error) {
 			return c, errors.New("RUNTIME_PREPROVISIONED_BRIDGE_SECRET requires BRIDGE_SECRET_NAME")
 		}
 	}
-	if c.ConnectorDownloadsManifestURL != "" {
-		parsed, err := url.Parse(c.ConnectorDownloadsManifestURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return c, errors.New("CONNECTOR_DOWNLOADS_MANIFEST_URL must be a valid HTTP(S) URL without credentials, query, or fragment")
-		}
+	if c.ConnectorDownloadsManifestURL != "" && !validDownloadsManifestURL(c.ConnectorDownloadsManifestURL) {
+		return c, errors.New("CONNECTOR_DOWNLOADS_MANIFEST_URL must be a valid HTTP(S) URL without credentials, query, or fragment")
+	}
+	if c.AndroidDownloadsManifestURL != "" && !validDownloadsManifestURL(c.AndroidDownloadsManifestURL) {
+		return c, errors.New("ANDROID_DOWNLOADS_MANIFEST_URL must be a valid HTTP(S) URL without credentials, query, or fragment")
 	}
 	if c.ConnectorEnabled && (len(c.ConnectorTokenKey) < 32 || len(c.ConnectorFRPPluginToken) < 32 || !validConnectorHost(c.ConnectorFRPServerAddr) || !validConnectorHost(c.ConnectorFRPServerName) || !validConnectorHost(c.ConnectorFRPInternalHost) || !validConnectorCAFile(c.ConnectorFRPTrustedCAFile) || c.ConnectorFRPServerPort < 1 || c.ConnectorFRPServerPort > 65535 || c.ConnectorFRPRemotePortMin < 1024 || c.ConnectorFRPRemotePortMax > 65535 || c.ConnectorFRPRemotePortMin > c.ConnectorFRPRemotePortMax || c.ConnectorFRPRemotePortMax-c.ConnectorFRPRemotePortMin > 9999) {
 		return c, errors.New("enabled Connector requires strong token keys, a valid FRP host and a bounded remote port range")
@@ -1007,6 +1013,11 @@ func validHostPort(raw string) bool {
 	}
 	port, err := strconv.Atoi(portText)
 	return err == nil && port >= 1 && port <= 65535
+}
+
+func validDownloadsManifestURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 // Aliases are exact trusted public origins, never wildcard or caller-supplied hosts.

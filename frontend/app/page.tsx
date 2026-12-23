@@ -29,6 +29,7 @@ import { shouldRestoreComposerFocus } from "./composer-focus.mjs";
 import { resizeComposerTextarea } from "./composer-height.mjs";
 import { isConversationNearBottom, preservedScrollTop, shouldFillConversationHistory } from "./conversation-scroll.mjs";
 import { ConnectorPanel } from "./connectors/connector-panel";
+import { MobileClientPanel } from "./mobile-client-panel";
 import { InteractiveChart } from "./interactive-chart";
 import { MermaidDiagram } from "./mermaid-diagram";
 import { isMobileSidebarOpenSwipe, mobileSidebarEdgeWidth, mobileSidebarMaximumWidth, mobileSidebarOpenEvent } from "./mobile-sidebar-gesture.mjs";
@@ -5077,6 +5078,7 @@ export default function Home() {
                 )}
               </form>
             )}
+            <MobileClientPanel request={authenticatedFetch} />
             {automationAPIEnabled && <form className="provider-auth-card automation-token-card" onSubmit={createAutomationToken}><div><p className="eyebrow">AUTOMATION API</p><h2>个人自动化 Token</h2></div><p>通过 API 操作你自己的项目、任务、Turn、等待队列和实时事件。Token 不能指定或冒充其他用户。</p><label htmlFor="automation-token-name">Token 名称</label><input id="automation-token-name" value={automationTokenName} onChange={(event) => setAutomationTokenName(event.target.value)} maxLength={80} autoComplete="off" disabled={automationTokenLoading} required />{automationTokenSecret && <div className="automation-token-secret"><code>{automationTokenSecret}</code><button type="button" onClick={() => { void copyAutomationToken(); }}>复制</button></div>}<small>有效期 14 天，Backend 只保存 SHA-256 哈希；明文仅创建时显示。默认授予当前用户 Automation API 的全部已启用 scope，所有请求均审计。</small>{automationTokenNotice && <p className="settings-notice" role="status">{automationTokenNotice}</p>}<button type="submit" disabled={automationTokenLoading || !automationTokenName.trim()}>{automationTokenLoading ? "处理中…" : "创建 Token"}</button>{automationTokens.length > 0 && <div className="automation-token-list">{automationTokens.map((token) => <article key={token.id}><span><strong>{token.name}</strong><small>有效至 {new Date(token.expiresAt).toLocaleString("zh-CN", { hour12: false })}{token.lastUsedAt ? ` · 最近使用 ${new Date(token.lastUsedAt).toLocaleString("zh-CN", { hour12: false })}` : ""}</small>{token.scopes && <small>{token.scopes.join(" · ")}</small>}</span><button className="danger" type="button" disabled={automationTokenLoading} onClick={() => { void revokeAutomationToken(token); }}>撤销</button></article>)}</div>}</form>}
           </div>
         </section>

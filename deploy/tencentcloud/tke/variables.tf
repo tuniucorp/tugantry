@@ -678,6 +678,30 @@ variable "connector_win_x64_download_url" {
   default     = ""
 }
 
+variable "enable_android_downloads" {
+  type        = bool
+  description = "Deploy tugantry-android-downloads server and expose /downloads/android Ingress path for Android APK installers."
+  default     = false
+}
+
+variable "android_downloads_image" {
+  type        = string
+  description = "Optional full image reference override for tugantry-android-downloads."
+  default     = ""
+}
+
+variable "android_version" {
+  type        = string
+  description = "Optional Android client version label displayed on the download page."
+  default     = ""
+}
+
+variable "android_download_url" {
+  type        = string
+  description = "Optional explicit download URL (or /downloads/... path) for the Android APK."
+  default     = ""
+}
+
 variable "auth_mode" {
   type        = string
   description = "Authentication mode: oidc (recommended; bundled Keycloak or external SSO), builtin, or dev."

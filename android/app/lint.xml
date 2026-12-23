@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Gradle 8.14.6 is pinned with distributionSha256Sum per android/AGENTS.md. -->
+    <issue id="AndroidGradlePluginVersion">
+        <ignore regexp=".*gradle-wrapper\.properties$" />
+    </issue>
+</lint>

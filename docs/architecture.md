@@ -7,10 +7,10 @@ TuGantry 采用**控制面与执行面分离**的设计：用户凭证、模型�
 ## 1. 组件拓扑
 
 ```text
-Browser / Automation Client
+Web Browser / Android App (`android/`) / Automation Client
          │
          ▼
-Next.js Frontend (frontend/)
+Next.js Frontend (`frontend/`) + Optional Static Download Servers (`/downloads/connector`, `/downloads/android`)
          │  /api/* 代理
          ▼
 Go Backend Control Plane (backend/)

@@ -35,11 +35,25 @@ type FileEntry struct {
 }
 
 type DownloadsManifest struct {
-	Version     string      `json:"version"`
-	MacArm64URL string      `json:"macArm64Url"`
-	MacX64URL   string      `json:"macX64Url"`
-	WinX64URL   string      `json:"winX64Url"`
-	Files       []FileEntry `json:"files,omitempty"`
+	Version       string      `json:"version"`
+	MacArm64URL   string      `json:"macArm64Url,omitempty"`
+	MacX64URL     string      `json:"macX64Url,omitempty"`
+	WinX64URL     string      `json:"winX64Url,omitempty"`
+	AndroidApkURL string      `json:"androidApkUrl,omitempty"`
+	Apk           string      `json:"apk,omitempty"`
+	SHA256        string      `json:"sha256,omitempty"`
+	SizeBytes     int64       `json:"sizeBytes,omitempty"`
+	SigningMode   string      `json:"signingMode,omitempty"`
+	Files         []FileEntry `json:"files,omitempty"`
+}
+
+func envFirst(keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func loadConfigFromEnv() ServerConfig {
@@ -47,15 +61,15 @@ func loadConfigFromEnv() ServerConfig {
 	if listenAddr == "" {
 		listenAddr = ":8080"
 	}
-	dir := strings.TrimSpace(os.Getenv("CONNECTOR_DOWNLOADS_DIR"))
+	dir := envFirst("DOWNLOADS_DIR", "CONNECTOR_DOWNLOADS_DIR")
 	if dir == "" {
 		dir = "/downloads/connector"
 	}
-	version := strings.TrimSpace(os.Getenv("CONNECTOR_VERSION"))
+	version := envFirst("DOWNLOADS_VERSION", "CONNECTOR_VERSION")
 	if version == "" {
 		version = "0.4.4"
 	}
-	basePath := strings.TrimRight(strings.TrimSpace(os.Getenv("CONNECTOR_DOWNLOAD_BASE_PATH")), "/")
+	basePath := strings.TrimRight(envFirst("DOWNLOADS_BASE_PATH", "CONNECTOR_DOWNLOAD_BASE_PATH"), "/")
 	if basePath == "" {
 		basePath = "/downloads/connector"
 	}
@@ -84,6 +98,9 @@ func newHandler(cfg ServerConfig) http.Handler {
 	if prefix == "" {
 		prefix = "/downloads/connector"
 	}
+	mux.HandleFunc("GET "+prefix+"/", func(w http.ResponseWriter, r *http.Request) {
+		serveSingleFile(w, r, cfg.DownloadsDir, "index.html", false)
+	})
 	mux.HandleFunc("GET "+prefix+"/{file}", func(w http.ResponseWriter, r *http.Request) {
 		file := r.PathValue("file")
 		if file == "manifest.json" {
@@ -100,7 +117,8 @@ func newHandler(cfg ServerConfig) http.Handler {
 			}
 			return
 		}
-		serveSingleFile(w, r, cfg.DownloadsDir, file, file != "SHA256SUMS.txt")
+		inlineAllowed := file == "SHA256SUMS.txt" || file == "index.html" || file == "icon.png"
+		serveSingleFile(w, r, cfg.DownloadsDir, file, !inlineAllowed)
 	})
 	return mux
 }
@@ -131,6 +149,11 @@ func buildManifest(cfg ServerConfig) (DownloadsManifest, error) {
 			if manifest.WinX64URL == "" {
 				manifest.WinX64URL = strings.TrimSpace(disk.WinX64URL)
 			}
+			manifest.AndroidApkURL = strings.TrimSpace(disk.AndroidApkURL)
+			manifest.Apk = strings.TrimSpace(disk.Apk)
+			manifest.SHA256 = strings.TrimSpace(disk.SHA256)
+			manifest.SizeBytes = disk.SizeBytes
+			manifest.SigningMode = strings.TrimSpace(disk.SigningMode)
 			manifest.Files = disk.Files
 		}
 	}
@@ -182,6 +205,10 @@ func buildManifest(cfg ServerConfig) (DownloadsManifest, error) {
 				if manifest.WinX64URL == "" {
 					manifest.WinX64URL = href
 				}
+			case "android":
+				if manifest.AndroidApkURL == "" {
+					manifest.AndroidApkURL = href
+				}
 			}
 		}
 		sort.Slice(discovered, func(i, j int) bool {
@@ -197,7 +224,7 @@ func isDownloadableInstaller(name string) bool {
 		return false
 	}
 	lower := strings.ToLower(name)
-	return strings.HasSuffix(lower, ".dmg") || strings.HasSuffix(lower, ".exe")
+	return strings.HasSuffix(lower, ".dmg") || strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".apk")
 }
 
 func classifyInstallerPlatform(name string) string {
@@ -209,6 +236,8 @@ func classifyInstallerPlatform(name string) string {
 		return "darwin-x64"
 	case strings.HasSuffix(lower, ".exe"):
 		return "win32-x64"
+	case strings.HasSuffix(lower, ".apk"):
+		return "android"
 	default:
 		return ""
 	}
@@ -265,7 +294,14 @@ func serveSingleFile(w http.ResponseWriter, r *http.Request, dir, name string, a
 		w.Header().Set("Content-Type", "application/x-apple-diskimage")
 	case strings.HasSuffix(strings.ToLower(name), ".exe"):
 		w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-	case name == "SHA256SUMS.txt":
+	case strings.HasSuffix(strings.ToLower(name), ".apk"):
+		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	case name == "index.html":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+	case name == "icon.png":
+		w.Header().Set("Content-Type", "image/png")
+	case name == "SHA256SUMS.txt" || strings.HasSuffix(strings.ToLower(name), ".sha256"):
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	default:
 		w.Header().Set("Content-Type", "application/octet-stream")

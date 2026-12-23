@@ -82,3 +82,54 @@ func TestDownloadsServerManifestAndInstallerServing(t *testing.T) {
 		t.Fatalf("traversal status = %d, want 404", travRec.Code)
 	}
 }
+
+func TestAndroidDownloadsServing(t *testing.T) {
+	dir := t.TempDir()
+	apk := []byte("fake-android-apk")
+	indexHTML := []byte("<!doctype html><title>TuGantry Android</title>")
+	for name, body := range map[string][]byte{
+		"TuGantry-Android-0.1.0.apk": apk,
+		"tugantry-android.apk":       apk,
+		"index.html":                 indexHTML,
+		"icon.png":                   []byte("png"),
+		"SHA256SUMS.txt":             []byte("abc  TuGantry-Android-0.1.0.apk\n"),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := newHandler(ServerConfig{
+		DownloadsDir: dir,
+		Version:      "0.1.0",
+		BasePath:     "/downloads/android",
+	})
+
+	indexReq := httptest.NewRequest(http.MethodGet, "/downloads/android/", nil)
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, indexReq)
+	if indexRec.Code != http.StatusOK || !strings.Contains(indexRec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("index = %d %q", indexRec.Code, indexRec.Header().Get("Content-Type"))
+	}
+
+	apkReq := httptest.NewRequest(http.MethodGet, "/downloads/android/TuGantry-Android-0.1.0.apk", nil)
+	apkRec := httptest.NewRecorder()
+	h.ServeHTTP(apkRec, apkReq)
+	if apkRec.Code != http.StatusOK || apkRec.Header().Get("Content-Type") != "application/vnd.android.package-archive" {
+		t.Fatalf("apk = %d %q", apkRec.Code, apkRec.Header().Get("Content-Type"))
+	}
+
+	manReq := httptest.NewRequest(http.MethodGet, "/downloads/android/manifest.json", nil)
+	manRec := httptest.NewRecorder()
+	h.ServeHTTP(manRec, manReq)
+	if manRec.Code != http.StatusOK {
+		t.Fatalf("manifest = %d", manRec.Code)
+	}
+	var manifest DownloadsManifest
+	if err := json.Unmarshal(manRec.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.AndroidApkURL == "" {
+		t.Fatalf("expected non-empty androidApkUrl in %+v", manifest)
+	}
+}

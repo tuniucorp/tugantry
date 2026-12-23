@@ -7,10 +7,10 @@ TuGantry separates the **control plane** from the **execution plane**: user cred
 ## 1. Component Topology
 
 ```text
-Browser / Automation Client
+Web Browser / Android App (`android/`) / Automation Client
          │
          ▼
-Next.js Frontend (frontend/)
+Next.js Frontend (`frontend/`) + Optional Static Download Servers (`/downloads/connector`, `/downloads/android`)
          │  /api/* proxy
          ▼
 Go Backend Control Plane (backend/)

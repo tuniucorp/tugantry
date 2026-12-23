@@ -167,6 +167,21 @@ spec:
     - ports:
         - protocol: TCP
           port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-android-downloads
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: tugantry-android-downloads
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
 # ---
 # Optional APISIX Egress Gateway reference policy (uncomment if enforcing egress policies on tugantry-backend
 # or ingress policies inside ingress-apisix; ensure your APISIX gateway pods match app.kubernetes.io/name=apisix

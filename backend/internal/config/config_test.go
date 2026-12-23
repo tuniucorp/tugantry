@@ -965,3 +965,26 @@ func TestOIDCDiscoveryURLAndPreprovisionedBridgeSecretValidation(t *testing.T) {
 		t.Fatalf("unexpected loaded config: %+v", cfg)
 	}
 }
+
+func TestAndroidDownloadsManifestURLValidation(t *testing.T) {
+	os.Clearenv()
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("AUTH_MODE", "dev")
+	t.Setenv("RUNTIME_MODE", "echo")
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "tugantry.db"))
+	t.Setenv("ANDROID_DOWNLOADS_MANIFEST_URL", "ftp://bad-scheme.example.test/manifest.json")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ANDROID_DOWNLOADS_MANIFEST_URL") {
+		t.Fatalf("expected invalid ANDROID_DOWNLOADS_MANIFEST_URL to be rejected, got %v", err)
+	}
+
+	t.Setenv("ANDROID_DOWNLOADS_MANIFEST_URL", "http://tugantry-android-downloads:8080/downloads/android/manifest.json")
+	t.Setenv("ANDROID_DOWNLOAD_URL", "/downloads/android/TuGantry-Android-0.2.0.apk")
+	t.Setenv("ANDROID_VERSION", "0.2.0")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected valid Android downloads config to load, got %v", err)
+	}
+	if cfg.AndroidVersion != "0.2.0" || cfg.AndroidDownloadsManifestURL != "http://tugantry-android-downloads:8080/downloads/android/manifest.json" || cfg.AndroidDownloadURL != "/downloads/android/TuGantry-Android-0.2.0.apk" {
+		t.Fatalf("unexpected Android config: %+v", cfg)
+	}
+}

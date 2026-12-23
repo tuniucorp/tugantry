@@ -42,7 +42,7 @@ locals {
     "tugantry-video-index-worker",
     "tugantry-xiaohongshu-worker",
   ] : []
-  connector_repositories        = var.enable_connector_downloads ? ["tugantry-connector-downloads"] : []
+  connector_repositories        = compact([var.enable_connector_downloads ? "tugantry-connector-downloads" : "", var.enable_android_downloads ? "tugantry-android-downloads" : ""])
   cr_repositories_effective     = var.enable_volcengine_cr && var.cr_create_repositories ? toset(concat(local.cr_default_repositories, local.worker_repositories, local.connector_repositories, var.cr_additional_repositories)) : toset([])
   cr_public_acl_cidrs_effective = var.enable_volcengine_cr && var.cr_registry_type == "Enterprise" && var.cr_public_endpoint_enabled ? toset(var.cr_public_endpoint_acl_cidrs) : toset([])
 
