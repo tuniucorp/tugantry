@@ -10,8 +10,9 @@ func (k *Kubernetes) companyDefaultModel() string {
 }
 
 func (k *Kubernetes) enabledDefaultModel() string {
-	id := k.companyDefaultModel()
-	if modelcatalog.AllowedOrConfigured(id, k.cfg.LiteLLMModels) {
+	id := k.effectiveSystemDefaultModel()
+	_, allowed := k.effectiveSystemGateway()
+	if modelcatalog.AllowedOrConfigured(id, allowed) {
 		return id
 	}
 	return ""

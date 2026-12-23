@@ -745,3 +745,149 @@ func TestDirectClientGoalEvaluation(t *testing.T) {
 		t.Fatalf("expected chat completions call directly on non-catalog model, got %v", paths)
 	}
 }
+
+func TestUpstreamModelTargetAndUpdateModels(t *testing.T) {
+	cases := []struct {
+		provider      string
+		modelID       string
+		flashOverride string
+		want          string
+	}{
+		{"deepseek", "deepseek-flash", "", "deepseek/deepseek-chat"},
+		{"deepseek", "deepseek-flash", "deepseek/deepseek-v3.2", "deepseek/deepseek-v3.2"},
+		{"deepseek", "deepseek-chat", "", "deepseek/deepseek-chat"},
+		{"deepseek", "deepseek-reasoner", "", "deepseek/deepseek-reasoner"},
+		{"openai-compatible", "qwen-max", "", "openai/qwen-max"},
+		{"litellm", "deepseek-chat", "", "openai/deepseek-chat"},
+		{"deepseek", "openrouter/deepseek-chat", "", "openrouter/deepseek-chat"},
+	}
+	for _, tc := range cases {
+		if got := UpstreamModelTarget(tc.provider, tc.modelID, tc.flashOverride); got != tc.want {
+			t.Fatalf("UpstreamModelTarget(%q, %q, %q)=%q want=%q", tc.provider, tc.modelID, tc.flashOverride, got, tc.want)
+		}
+	}
+
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {})
+	client.UpdateModels([]string{"deepseek-flash", "deepseek-reasoner"}, "deepseek-flash")
+	models := client.Models()
+	if len(models) != 2 || models[0] != "deepseek-flash" || models[1] != "deepseek-reasoner" {
+		t.Fatalf("unexpected Models()=%v", models)
+	}
+	_, goalModel := client.snapshotModels()
+	if goalModel != "deepseek-flash" {
+		t.Fatalf("expected goalModel=deepseek-flash, got %q", goalModel)
+	}
+	client.UpdateModels(nil, "")
+	if len(client.Models()) != 0 {
+		t.Fatalf("expected empty Models() after clearing, got %v", client.Models())
+	}
+}
+
+func TestSyncModelsDeletesSupersededDBModelsAndRollsBackOnError(t *testing.T) {
+	type modelEntry struct {
+		id      string
+		name    string
+		target  string
+		apiBase string
+		dbModel bool
+	}
+	entries := []modelEntry{
+		{id: "static-yaml-1", name: "legacy-static", target: "deepseek/deepseek-chat", apiBase: "https://api.deepseek.com/v1", dbModel: false},
+		{id: "db-old-1", name: "deepseek-flash", target: "deepseek/deepseek-chat", apiBase: "https://api.deepseek.com/v1", dbModel: true},
+	}
+	var deleted []string
+	failSecondNew := false
+
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-admin-secret" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/model/info":
+			rows := make([]map[string]any, 0, len(entries))
+			for _, e := range entries {
+				rows = append(rows, map[string]any{
+					"model_name":    e.name,
+					"litellm_params": map[string]any{"model": e.target, "api_base": e.apiBase},
+					"model_info":    map[string]any{"id": e.id, "db_model": e.dbModel},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": rows})
+		case "/model/new":
+			var body struct {
+				ModelName     string `json:"model_name"`
+				LiteLLMParams struct {
+					Model   string `json:"model"`
+					APIBase string `json:"api_base"`
+					APIKey  string `json:"api_key"`
+				} `json:"litellm_params"`
+				ModelInfo struct {
+					ID string `json:"id"`
+				} `json:"model_info"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if failSecondNew && body.ModelName == "deepseek-reasoner" {
+				http.Error(w, "upstream reject", http.StatusInternalServerError)
+				return
+			}
+			if body.LiteLLMParams.APIKey == "" {
+				t.Fatalf("expected non-empty api_key in /model/new")
+			}
+			entries = append(entries, modelEntry{
+				id:      body.ModelInfo.ID,
+				name:    body.ModelName,
+				target:  body.LiteLLMParams.Model,
+				apiBase: body.LiteLLMParams.APIBase,
+				dbModel: true,
+			})
+			w.WriteHeader(http.StatusOK)
+		case "/model/delete":
+			var body struct {
+				ID string `json:"id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			deleted = append(deleted, body.ID)
+			kept := entries[:0]
+			for _, e := range entries {
+				if e.id != body.ID {
+					kept = append(kept, e)
+				}
+			}
+			entries = kept
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+	})
+
+	specs := []UpstreamModelSpec{
+		{ModelName: "deepseek-flash", TargetModel: "deepseek/deepseek-chat", APIBase: "https://api.deepseek.com/v1/", APIKey: "sk-new-secret-key"},
+		{ModelName: "deepseek-reasoner", TargetModel: "deepseek/deepseek-reasoner", APIBase: "https://api.deepseek.com/v1", APIKey: "sk-new-secret-key"},
+	}
+	if err := client.SyncModels(context.Background(), specs); err != nil {
+		t.Fatalf("SyncModels happy path failed: %v", err)
+	}
+	if len(deleted) != 1 || deleted[0] != "db-old-1" {
+		t.Fatalf("expected only db-old-1 deleted (preserving static-yaml-1), got deleted=%v", deleted)
+	}
+	models, err := client.ProxyModels(context.Background())
+	if err != nil || len(models) != 3 {
+		t.Fatalf("expected 3 models (static + 2 synced), got %+v err=%v", models, err)
+	}
+
+	deleted = nil
+	failSecondNew = true
+	err = client.SyncModels(context.Background(), specs)
+	if err == nil {
+		t.Fatal("expected SyncModels to fail on partial /model/new error")
+	}
+	if len(deleted) != 1 || !strings.HasPrefix(deleted[0], "tugantry-deepseek-flash-") {
+		t.Fatalf("expected partial creation rollback via /model/delete, got deleted=%v", deleted)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("expected previous deployments preserved after rollback, got %d entries", len(entries))
+	}
+}

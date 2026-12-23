@@ -31,7 +31,7 @@ This template provisions a **production-grade Alibaba Cloud Container Service fo
 1. **CLI Tools**: `tofu` (`OpenTofu >= 1.6`) or `terraform` (`>= 1.5`), `kubectl`, `python3` (with `PyYAML` if using `--extension-dir`), `openssl` (when `enable_self_signed_https = true`), and optionally `helm` (`install_apisix_helm = true`).
 2. **Alibaba Cloud RAM Credentials**: A RAM user AccessKey permitted to manage VPC, NAT, EIP, ECS, CS (ACK), SLB/CLB, OSS, RAM sub-users/policies, and (when enabled) RDS PostgreSQL or ACR Enterprise (`cr:*`). Note that ACK Service Roles (`AliyunCSClusterRole`, `AliyunCSDefaultRole`, `AliyunCSManagedCsi*`, `AliyunCSManagedNetworkRole`) and the OOS node-pool lifecycle role (`AliyunOOSLifecycleHook4CSRole` trusted by `oos.aliyuncs.com` with `AliyunOOSLifecycleHook4CSRolePolicy`) must exist in the account.
 3. **Container Images**: Push TuGantry platform/worker images (`tugantry-backend`, `tugantry-frontend`, `tugantry-runtime-pi`, `tugantry-runtime-codex`, `tugantry-browser`, plus enabled workers) to your Harbor, GHCR, or optional ACR Enterprise instance enabled via `enable_alicloud_cr = true` — see [Jenkins Guide](../../jenkins/README.en.md).
-4. **Independent LLM API Key**: Optional at initial bootstrap (`llm_api_key` defaults to empty so infrastructure & pods can roll out first); populate anytime via `TF_VAR_llm_api_key` or `kubectl patch secret`.
+4. **Independent LLM API Key**: Optional at initial bootstrap (`llm_api_key` defaults to empty so infrastructure & pods roll out first and admins can configure DeepSeek / OpenAI-compatible keys in the Web Onboarding UI); or pre-seed via `TF_VAR_llm_api_key`.
 
 ---
 

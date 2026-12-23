@@ -84,6 +84,7 @@ type Config struct {
 	CompanyDefaultModel              string
 	GoalEvaluationModel              string
 	LiteLLMAdminKey                  string
+	LiteLLMManageModels              bool
 	LiteLLMAPIKey                    string
 	DeepSeekAPIKey                   string
 	AnthropicAPIKey                  string
@@ -240,6 +241,7 @@ func Load() (Config, error) {
 		CompanyDefaultModel:              firstEnv("COMPANY_DEFAULT_MODEL", "DEFAULT_MODEL_ID", "LLM_MODEL"),
 		GoalEvaluationModel:              os.Getenv("GOAL_EVALUATION_MODEL"),
 		LiteLLMAdminKey:                  os.Getenv("LITELLM_ADMIN_KEY"),
+		LiteLLMManageModels:              envBool("LITELLM_MANAGE_MODELS", false),
 		LiteLLMAPIKey:                    firstEnv("LITELLM_API_KEY", "LLM_API_KEY", "OPENAI_API_KEY"),
 		DeepSeekAPIKey:                   strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),
 		AnthropicAPIKey:                  strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")),

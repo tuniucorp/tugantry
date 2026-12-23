@@ -17,6 +17,9 @@ test("page supports builtin setup/login, OIDC direct login without dev persona, 
   assert.match(source, /activeAuthMode === "builtin"/);
   assert.match(source, /\/api\/v1\/settings\/llm/);
   assert.match(source, /id="onboarding-llm-api-key"/);
+  assert.match(source, /enterAuthenticatedWorkspace/);
+  assert.match(source, /recheckOnboardingLLM/);
+  assert.match(source, /litellm_sync_failed/);
   assert.match(source, /llm-settings-card/);
   assert.match(source, /useState\("deepseek-flash"\)/);
   assert.match(source, /role="listbox"/);

@@ -31,7 +31,7 @@
    - **无现成 SSO 时内置 Keycloak（`enable_keycloak = true`）**：当 `oidc_issuer` 留空时自动部署 **Keycloak 26**（复用 PostgreSQL `schema=keycloak`），挂载至 APISIX `/auth` 路径并导入 `tugantry` Realm，自动随机生成初始员工 `admin` 密码（`tofu output -raw initial_admin_password`）与 Keycloak 后台 `kcadmin` 密码（`tofu output -raw keycloak_admin_password`），同时通过 `OIDC_INTERNAL_ADDR` 与 `tugantry-oidc-ca` 完成集群内闭环 HTTPS 校验。
 7. **默认内置 LiteLLM Proxy 网关（`enable_litellm = true`）**：
    - 自动部署 `tugantry-litellm`（`ghcr.io/berriai/litellm:v1.114.2`），并在同一 PostgreSQL 实例中通过独立 Schema（`schema=litellm`）完成 Prisma 建表，兼容内置 Postgres 与 **TencentDB for PostgreSQL**（无需 `CREATEDB` 权限）。
-   - 上游模型 API Key 仅存放在 `tugantry-litellm-secrets`，控制面为每位用户动态签发隔离 Virtual Key 并展示 30 天用量与缓存命中统计；若集群拉取 `ghcr.io` 较慢可覆写 `litellm_image` 至 TCR 或国内镜像源，若需直连 DeepSeek 或接入已有外部网关可设 `enable_litellm = false`。
+   - 上游模型 API Key 仅存放在 `tugantry-litellm-secrets`（或在 PostgreSQL 中由 LiteLLM 加密存储），控制面为每位用户动态签发隔离 Virtual Key 并展示 30 天用量与缓存命中统计；若部署时未预设 `TF_VAR_llm_api_key`，管理员可通过 Web 首次 Onboarding 引导页面在线配置并随时更新模型密钥；若集群拉取 `ghcr.io` 较慢可覆写 `litellm_image` 至 TCR 或国内镜像源，若需直连 DeepSeek 或接入已有外部网关可设 `enable_litellm = false`。
 7. **生产安全加固**：
    - 当 `auth_mode = "builtin"` 时，自动预生成高强度初始 `admin-password` 并写入 `tugantry-backend-secrets`，防止公网 CLB 暴露后被首位访客抢占管理员初始化。
 

@@ -129,10 +129,163 @@ func defaultLLMModelID(cfg config.Config, models []string) string {
 	return workspace.DefaultModelID
 }
 
+func (s *Server) managesLiteLLMModels() bool {
+	return s.cfg.LiteLLMManageModels && strings.TrimSpace(s.cfg.LiteLLMAdminKey) != ""
+}
+
+func sameGatewayEndpoint(a, b string) bool {
+	ua, errA := url.Parse(strings.TrimRight(strings.TrimSpace(a), "/"))
+	ub, errB := url.Parse(strings.TrimRight(strings.TrimSpace(b), "/"))
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if strings.EqualFold(u.Scheme, "https") {
+			return "443"
+		}
+		return "80"
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) &&
+		strings.EqualFold(ua.Hostname(), ub.Hostname()) &&
+		port(ua) == port(ub)
+}
+
+func (s *Server) preferredGoalModel(models []string, defaultModel string) string {
+	if configured := strings.TrimSpace(s.cfg.GoalEvaluationModel); configured != "" && slices.Contains(models, configured) {
+		return configured
+	}
+	if strings.TrimSpace(defaultModel) != "" && slices.Contains(models, defaultModel) {
+		return defaultModel
+	}
+	if len(models) > 0 {
+		return models[0]
+	}
+	return workspace.DefaultModelID
+}
+
+func (s *Server) buildManagedLiteLLMSpecs(cfg workspace.SystemLLMConfig) []litellm.UpstreamModelSpec {
+	flashUpstream := strings.TrimSpace(os.Getenv("LITELLM_UPSTREAM_MODEL"))
+	specs := make([]litellm.UpstreamModelSpec, 0, len(cfg.Models))
+	for _, modelName := range cfg.Models {
+		modelName = strings.TrimSpace(modelName)
+		if modelName == "" {
+			continue
+		}
+		specs = append(specs, litellm.UpstreamModelSpec{
+			ModelName:   modelName,
+			TargetModel: litellm.UpstreamModelTarget(cfg.Provider, modelName, flashUpstream),
+			APIBase:     cfg.BaseURL,
+			APIKey:      cfg.APIKey,
+		})
+	}
+	return specs
+}
+
+func inferManagedLLMConfigFromProxyModels(proxyModels []litellm.ProxyModel, cfg config.Config) workspace.SystemLLMConfig {
+	seen := map[string]bool{}
+	models := make([]string, 0, len(proxyModels))
+	for _, row := range proxyModels {
+		name := strings.TrimSpace(row.ModelName)
+		if name == "" || modelcatalog.IsRetired(name) || seen[name] {
+			continue
+		}
+		seen[name] = true
+		models = append(models, name)
+	}
+	modelID := defaultLLMModelID(cfg, models)
+	if len(models) > 0 && !slices.Contains(models, modelID) {
+		modelID = models[0]
+	}
+	provider := "deepseek"
+	baseURL := "https://api.deepseek.com/v1"
+	var primary *litellm.ProxyModel
+	for i := range proxyModels {
+		if proxyModels[i].ModelName == modelID {
+			primary = &proxyModels[i]
+			break
+		}
+	}
+	if primary == nil && len(proxyModels) > 0 {
+		primary = &proxyModels[0]
+	}
+	if primary != nil {
+		if strings.HasPrefix(primary.TargetModel, "deepseek/") || strings.Contains(primary.APIBase, "deepseek.com") {
+			provider = "deepseek"
+			baseURL = firstNonEmpty(primary.APIBase, "https://api.deepseek.com/v1")
+		} else if strings.TrimSpace(primary.APIBase) != "" {
+			provider = "openai-compatible"
+			baseURL = strings.TrimRight(strings.TrimSpace(primary.APIBase), "/")
+		} else {
+			provider = "litellm"
+			baseURL = "https://api.deepseek.com/v1"
+		}
+	}
+	return workspace.SystemLLMConfig{
+		Provider: provider,
+		BaseURL:  baseURL,
+		ModelID:  modelID,
+		Models:   models,
+	}
+}
+
+func (s *Server) applyManagedSystemLLM(cfg workspace.SystemLLMConfig, source string) {
+	s.llmMu.Lock()
+	s.llmActiveConfig = cfg
+	s.llmConfigSource = source
+	s.llmActiveModels = append([]string(nil), cfg.Models...)
+	s.llmBridgeSynced = false
+	s.llmMu.Unlock()
+
+	if s.workspace != nil {
+		s.workspace.ConfigurePlatformModels(cfg.ModelID, cfg.Models)
+	}
+	if client := s.liteLLMClient(); client != nil && !client.IsDirect() {
+		client.UpdateModels(cfg.Models, s.preferredGoalModel(cfg.Models, cfg.ModelID))
+	}
+}
+
 func (s *Server) initSystemLLM() {
 	codec, err := initSystemLLMCodec(s.cfg)
 	if err != nil {
 		panic(fmt.Errorf("initialize system llm codec: %w", err))
+	}
+	if s.managesLiteLLMModels() {
+		envModels := defaultLLMModels(s.cfg, "deepseek", s.cfg.CompanyDefaultModel)
+		envModelID := defaultLLMModelID(s.cfg, envModels)
+
+		s.llmMu.Lock()
+		s.llmCodec = codec
+		s.llmEnvConfigured = false
+		s.llmActiveModels = nil
+		s.llmConfigSource = "none"
+		s.llmActiveConfig = workspace.SystemLLMConfig{
+			Provider: "deepseek",
+			BaseURL:  "https://api.deepseek.com/v1",
+			ModelID:  envModelID,
+			Models:   envModels,
+		}
+		s.llmMu.Unlock()
+		if client := s.liteLLMClient(); client != nil && !client.IsDirect() {
+			client.UpdateModels(nil, "")
+		}
+
+		if s.workspace != nil {
+			loadCtx, loadCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			saved, found, loadErr := s.workspace.SystemLLMConfig(loadCtx, codec)
+			loadCancel()
+			if loadErr != nil {
+				slog.Warn("load persisted managed system llm settings failed", "error", loadErr)
+			} else if found && strings.TrimSpace(saved.APIKey) != "" {
+				s.applyManagedSystemLLM(saved, "database")
+				syncCtx, syncCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = s.ensureBridgeLLMSynced(syncCtx)
+				syncCancel()
+			}
+		}
+		return
 	}
 	envKey := firstNonEmpty(s.cfg.DeepSeekAPIKey, s.cfg.LiteLLMAPIKey, s.cfg.LiteLLMAdminKey, s.cfg.AnthropicAPIKey)
 	envProvider := defaultLLMProviderFromConfig(s.cfg)
@@ -207,6 +360,7 @@ func (s *Server) applySystemLLM(cfg workspace.SystemLLMConfig, source string) er
 		return err
 	}
 	directClient.SetAllowPrivateEndpoints(s.cfg.AllowPrivateLLMEndpoints)
+	_ = directClient.ConfigureGoalModel(s.preferredGoalModel(cfg.Models, cfg.ModelID))
 
 	s.llmMu.Lock()
 	s.liteLLM = directClient
@@ -223,6 +377,100 @@ func (s *Server) applySystemLLM(cfg workspace.SystemLLMConfig, source string) er
 	return nil
 }
 
+func (s *Server) reconcileManagedLiteLLMState(ctx context.Context) (configured bool, reachable bool) {
+	if !s.managesLiteLLMModels() {
+		return true, true
+	}
+	client := s.liteLLMClient()
+	if client == nil || client.IsDirect() {
+		return false, false
+	}
+	s.llmMu.RLock()
+	codec := s.llmCodec
+	currentSource := s.llmConfigSource
+	currentCfg := s.llmActiveConfig
+	s.llmMu.RUnlock()
+
+	if s.workspace != nil && codec != nil {
+		dbCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		saved, found, dbErr := s.workspace.SystemLLMConfig(dbCtx, codec)
+		cancel()
+		if dbErr == nil && found && strings.TrimSpace(saved.APIKey) != "" {
+			if currentSource != "database" || currentCfg.UpdatedAt != saved.UpdatedAt {
+				s.applyManagedSystemLLM(saved, "database")
+			}
+			currentSource = "database"
+			currentCfg = saved
+		}
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	proxyModels, err := client.ProxyModels(probeCtx)
+	cancel()
+	if err != nil {
+		return currentSource == "database" && strings.TrimSpace(currentCfg.APIKey) != "", false
+	}
+	if len(proxyModels) == 0 {
+		if currentSource == "database" && strings.TrimSpace(currentCfg.APIKey) != "" {
+			syncCtx, syncCancel := context.WithTimeout(ctx, 10*time.Second)
+			syncErr := client.SyncModels(syncCtx, s.buildManagedLiteLLMSpecs(currentCfg))
+			syncCancel()
+			if syncErr != nil {
+				slog.WarnContext(ctx, "re-sync persisted models into LiteLLM failed", "error", syncErr)
+				return true, false
+			}
+			s.applyManagedSystemLLM(currentCfg, "database")
+			return true, true
+		}
+		defaultModels := defaultLLMModels(s.cfg, "deepseek", s.cfg.CompanyDefaultModel)
+		defaultModelID := defaultLLMModelID(s.cfg, defaultModels)
+		s.llmMu.Lock()
+		s.llmConfigSource = "none"
+		s.llmActiveModels = nil
+		s.llmActiveConfig = workspace.SystemLLMConfig{
+			Provider: "deepseek",
+			BaseURL:  "https://api.deepseek.com/v1",
+			ModelID:  defaultModelID,
+			Models:   defaultModels,
+		}
+		s.llmMu.Unlock()
+		client.UpdateModels(nil, "")
+		return false, true
+	}
+
+	if currentSource == "database" && strings.TrimSpace(currentCfg.APIKey) != "" {
+		s.llmMu.RLock()
+		alreadyApplied := s.llmConfigSource == "database" && s.llmActiveConfig.UpdatedAt == currentCfg.UpdatedAt && len(s.llmActiveModels) > 0
+		s.llmMu.RUnlock()
+		if !alreadyApplied {
+			s.applyManagedSystemLLM(currentCfg, "database")
+		}
+		_ = s.ensureBridgeLLMSynced(ctx)
+		return true, true
+	}
+
+	inferred := inferManagedLLMConfigFromProxyModels(proxyModels, s.cfg)
+	if len(inferred.Models) == 0 {
+		return false, true
+	}
+	s.llmMu.RLock()
+	alreadyEnvApplied := s.llmConfigSource == "env" && s.llmActiveConfig.ModelID == inferred.ModelID && slices.Equal(s.llmActiveModels, inferred.Models)
+	s.llmMu.RUnlock()
+	if !alreadyEnvApplied {
+		s.applyManagedSystemLLM(inferred, "env")
+	}
+	_ = s.ensureBridgeLLMSynced(ctx)
+	return true, true
+}
+
+func (s *Server) isManagedLiteLLMConfigured(ctx context.Context) bool {
+	if !s.managesLiteLLMModels() {
+		return true
+	}
+	configured, _ := s.reconcileManagedLiteLLMState(ctx)
+	return configured
+}
+
 func (s *Server) ensureBridgeLLMSynced(ctx context.Context) error {
 	configurer, ok := s.agent.(runtime.SystemLLMConfigurer)
 	if !ok {
@@ -233,6 +481,29 @@ func (s *Server) ensureBridgeLLMSynced(ctx context.Context) error {
 	source := s.llmConfigSource
 	cfg := s.llmActiveConfig
 	s.llmMu.RUnlock()
+
+	if s.managesLiteLLMModels() {
+		if alreadySynced || (source != "database" && source != "env") || len(cfg.Models) == 0 {
+			return nil
+		}
+		if s.cfg.RuntimeMode == "bridge" && !s.cfg.RuntimeModelProxy {
+			return nil
+		}
+		if err := configurer.ConfigureSystemLLM(ctx, runtime.SystemLLMConfig{
+			Provider: "litellm",
+			BaseURL:  s.cfg.LiteLLMBaseURL,
+			ModelID:  cfg.ModelID,
+			Models:   append([]string(nil), cfg.Models...),
+		}); err != nil {
+			return err
+		}
+		s.llmMu.Lock()
+		if s.llmActiveConfig.UpdatedAt == cfg.UpdatedAt && s.llmConfigSource == source {
+			s.llmBridgeSynced = true
+		}
+		s.llmMu.Unlock()
+		return nil
+	}
 
 	if alreadySynced || source != "database" || strings.TrimSpace(cfg.APIKey) == "" {
 		return nil
@@ -275,9 +546,13 @@ func (s *Server) goalEvaluatorClient() goalEvaluator {
 func (s *Server) activeModels() []string {
 	s.llmMu.RLock()
 	models := s.llmActiveModels
+	source := s.llmConfigSource
 	s.llmMu.RUnlock()
 	if len(models) > 0 {
 		return append([]string(nil), models...)
+	}
+	if s.managesLiteLLMModels() && source == "none" {
+		return nil
 	}
 	return append([]string(nil), s.cfg.LiteLLMModels...)
 }
@@ -348,6 +623,12 @@ func (s *Server) getLLMSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	p := r.Context().Value(principalKey).(auth.Principal)
 
+	managedMode := s.managesLiteLLMModels()
+	managedConfigured := false
+	if managedMode {
+		managedConfigured, _ = s.reconcileManagedLiteLLMState(r.Context())
+	}
+
 	s.llmMu.RLock()
 	source := s.llmConfigSource
 	cfg := s.llmActiveConfig
@@ -357,9 +638,12 @@ func (s *Server) getLLMSettings(w http.ResponseWriter, r *http.Request) {
 		source = "none"
 	}
 	configured := source == "database" || source == "env"
-	managedByProxy := s.cfg.LiteLLMAdminKey != ""
+	managedByProxy := s.cfg.LiteLLMAdminKey != "" && !managedMode
 	maskedAPIKey := cfg.APIKeyHint
-	if managedByProxy {
+	if managedMode {
+		configured = managedConfigured
+		managedByProxy = false
+	} else if managedByProxy {
 		maskedAPIKey = ""
 		configured = true
 	}
@@ -386,7 +670,8 @@ func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin_required"})
 		return
 	}
-	if s.cfg.LiteLLMAdminKey != "" {
+	managedMode := s.managesLiteLLMModels()
+	if s.cfg.LiteLLMAdminKey != "" && !managedMode {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "managed_by_litellm_proxy"})
 		return
 	}
@@ -424,6 +709,10 @@ func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": code})
 		return
 	}
+	if managedMode && sameGatewayEndpoint(baseURL, s.cfg.LiteLLMBaseURL) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_base_url"})
+		return
+	}
 	modelID, models, err := normalizeValidatedModels(provider, in.ModelID, in.Models)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_model_id"})
@@ -438,6 +727,36 @@ func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
 	s.llmMu.RLock()
 	codec := s.llmCodec
 	s.llmMu.RUnlock()
+
+	if managedMode {
+		effectiveKey := apiKey
+		if effectiveKey == "" {
+			existingCfg, found, loadErr := s.workspace.SystemLLMConfig(r.Context(), codec)
+			if loadErr == nil && found && strings.TrimSpace(existingCfg.APIKey) != "" {
+				effectiveKey = existingCfg.APIKey
+			}
+		}
+		if effectiveKey == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "api_key_required"})
+			return
+		}
+		candidate := workspace.SystemLLMConfig{
+			Provider:  provider,
+			BaseURL:   baseURL,
+			ModelID:   modelID,
+			Models:    models,
+			APIKey:    effectiveKey,
+			UpdatedBy: directoryUser(p).Username,
+		}
+		syncCtx, syncCancel := context.WithTimeout(r.Context(), 10*time.Second)
+		syncErr := s.liteLLMClient().SyncModels(syncCtx, s.buildManagedLiteLLMSpecs(candidate))
+		syncCancel()
+		if syncErr != nil {
+			slog.WarnContext(r.Context(), "sync models into LiteLLM gateway failed", "error", syncErr)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "litellm_sync_failed"})
+			return
+		}
+	}
 
 	saved, err := s.workspace.SaveSystemLLMConfig(r.Context(), codec, workspace.SystemLLMConfig{
 		Provider:  provider,
@@ -455,12 +774,20 @@ func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "save_llm_settings_failed"})
 		return
 	}
-	if err := s.applySystemLLM(saved, "database"); err != nil {
+	if managedMode {
+		s.applyManagedSystemLLM(saved, "database")
+	} else if err := s.applySystemLLM(saved, "database"); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_llm_settings"})
 		return
 	}
 
 	runtimeSynced := true
+	if managedMode {
+		if err := s.reconcileRuntimeCredential(r.Context(), p); err != nil {
+			runtimeSynced = false
+			slog.WarnContext(r.Context(), "provision admin LiteLLM credential after onboarding failed", "error", err)
+		}
+	}
 	if _, ok := s.agent.(runtime.SystemLLMConfigurer); ok {
 		syncCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		syncErr := s.ensureBridgeLLMSynced(syncCtx)
@@ -472,17 +799,18 @@ func (s *Server) putLLMSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"configured":    true,
-		"source":        "database",
-		"runtimeMode":   s.cfg.RuntimeMode,
-		"canConfigure":  s.canConfigureLLM(p),
-		"runtimeSynced": runtimeSynced,
-		"provider":      saved.Provider,
-		"baseUrl":       saved.BaseURL,
-		"modelId":       saved.ModelID,
-		"models":        saved.Models,
-		"maskedApiKey":  saved.APIKeyHint,
-		"updatedBy":     saved.UpdatedBy,
-		"updatedAt":     saved.UpdatedAt,
+		"configured":     true,
+		"source":         "database",
+		"managedByProxy": false,
+		"runtimeMode":    s.cfg.RuntimeMode,
+		"canConfigure":   s.canConfigureLLM(p),
+		"runtimeSynced":  runtimeSynced,
+		"provider":       saved.Provider,
+		"baseUrl":        saved.BaseURL,
+		"modelId":        saved.ModelID,
+		"models":         saved.Models,
+		"maskedApiKey":   saved.APIKeyHint,
+		"updatedBy":      saved.UpdatedBy,
+		"updatedAt":      saved.UpdatedAt,
 	})
 }

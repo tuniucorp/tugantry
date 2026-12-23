@@ -5,16 +5,13 @@ metadata:
   namespace: tugantry
 data:
   config.yaml: |
-    model_list:
-      - model_name: deepseek-flash
-        litellm_params:
-          model: os.environ/LITELLM_UPSTREAM_MODEL
-          api_base: os.environ/LITELLM_UPSTREAM_BASE_URL
-          api_key: os.environ/LITELLM_UPSTREAM_API_KEY
+    # Initial models live in PostgreSQL (store_model_in_db: true) so admins can
+    # configure or rotate provider keys from TuGantry Onboarding / Settings UI.
+    model_list: []
 
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY
-      store_model_in_db: false
+      store_model_in_db: true
       disable_spend_logs: false
 
     litellm_settings:
@@ -99,14 +96,76 @@ spec:
       containers:
         - name: litellm
           image: ghcr.io/berriai/litellm:v1.114.2
+          command:
+            - /bin/sh
+            - -c
           args:
-            - proxy
-            - --config
-            - /etc/litellm/config.yaml
-            - --port
-            - "4000"
-            - --host
-            - 0.0.0.0
+            - |-
+              set -eu
+              if [ -n "${LITELLM_UPSTREAM_API_KEY:-}" ]; then
+                SEED_SCRIPT='
+              import json, os, re, sys, time, urllib.request
+              master = os.environ.get("LITELLM_MASTER_KEY", "").strip()
+              key = os.environ.get("LITELLM_UPSTREAM_API_KEY", "").strip()
+              if not master or not key or key.startswith("replace-with-"):
+                  sys.exit(0)
+              model = os.environ.get("LITELLM_UPSTREAM_MODEL", "").strip() or "deepseek/deepseek-chat"
+              base = os.environ.get("LITELLM_UPSTREAM_BASE_URL", "").strip()
+              raw_models = (
+                  os.environ.get("LITELLM_SEED_MODELS", "").strip()
+                  or os.environ.get("LITELLM_SEED_DEFAULT_MODEL", "").strip()
+                  or "deepseek-flash"
+              )
+              aliases = []
+              for part in raw_models.split(","):
+                  alias = part.strip()
+                  if alias and alias not in aliases:
+                      aliases.append(alias)
+              headers = {"Authorization": "Bearer " + master, "Content-Type": "application/json"}
+              deadline = time.time() + 120
+              while time.time() < deadline:
+                  try:
+                      req = urllib.request.Request(
+                          "http://127.0.0.1:4000/model/info",
+                          headers={"Authorization": "Bearer " + master},
+                      )
+                      with urllib.request.urlopen(req, timeout=3) as resp:
+                          if resp.status == 200:
+                              payload = json.loads(resp.read().decode("utf-8") or "{}")
+                              if payload.get("data"):
+                                  sys.exit(0)
+                              for idx, alias in enumerate(aliases):
+                                  slug = re.sub(r"[^a-z0-9-]+", "-", alias.lower()).strip("-") or "default"
+                                  params = {"model": model, "api_key": key}
+                                  if base:
+                                      params["api_base"] = base
+                                  body = json.dumps({
+                                      "model_name": alias,
+                                      "litellm_params": params,
+                                      "model_info": {"id": "tugantry-seed-" + slug[:36] + "-" + str(idx)},
+                                  }).encode("utf-8")
+                                  urllib.request.urlopen(
+                                      urllib.request.Request(
+                                          "http://127.0.0.1:4000/model/new",
+                                          data=body,
+                                          headers=headers,
+                                          method="POST",
+                                      ),
+                                      timeout=10,
+                                  ).read()
+                              sys.exit(0)
+                  except Exception:
+                      time.sleep(0.5)
+              '
+                python3 -c "$SEED_SCRIPT" &
+              fi
+              if [ -x docker/prod_entrypoint.sh ]; then
+                exec docker/prod_entrypoint.sh proxy --config /etc/litellm/config.yaml --port 4000 --host 0.0.0.0
+              elif [ -x /app/docker/prod_entrypoint.sh ]; then
+                exec /app/docker/prod_entrypoint.sh proxy --config /etc/litellm/config.yaml --port 4000 --host 0.0.0.0
+              else
+                exec litellm --config /etc/litellm/config.yaml --port 4000 --host 0.0.0.0
+              fi
           ports:
             - containerPort: 4000
               name: http
@@ -140,6 +199,25 @@ spec:
                 secretKeyRef:
                   name: tugantry-litellm-secrets
                   key: upstream-api-key
+                  optional: true
+            - name: LITELLM_SALT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-litellm-secrets
+                  key: salt-key
+                  optional: true
+            - name: LITELLM_SEED_DEFAULT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-config
+                  key: LLM_MODEL
+                  optional: true
+            - name: LITELLM_SEED_MODELS
+              valueFrom:
+                configMapKeyRef:
+                  name: tugantry-config
+                  key: LITELLM_MODELS
+                  optional: true
           startupProbe:
             httpGet:
               path: /health/liveliness

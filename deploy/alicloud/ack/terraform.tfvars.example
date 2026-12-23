@@ -106,4 +106,5 @@ litellm_upstream_base_url = "https://api.deepseek.com/v1"
 
 llm_model  = "deepseek-flash"
 llm_models = "deepseek-flash"
-# Pass via TF_VAR_llm_api_key="sk-..." or edit/patch secret post-deploy without re-running Terraform
+# Optional: leave unset to configure DeepSeek / OpenAI-compatible keys in the Web Onboarding UI,
+# or pass via TF_VAR_llm_api_key="sk-..." / edit secret post-deploy without re-running Terraform

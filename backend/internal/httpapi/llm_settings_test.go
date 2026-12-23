@@ -474,3 +474,337 @@ func TestOIDCAdminRoleAndUserDesignation(t *testing.T) {
 		})
 	}
 }
+
+type mockProxyModel struct {
+	ID      string
+	Name    string
+	Target  string
+	APIBase string
+	APIKey  string
+	DBModel bool
+}
+
+func newManagedLiteLLMMock(t *testing.T, adminKey string, initial []mockProxyModel) (*httptest.Server, *[]mockProxyModel, *[]string, *int, *int) {
+	t.Helper()
+	var mu sync.Mutex
+	models := append([]mockProxyModel(nil), initial...)
+	var deletedIDs []string
+	var usersCreated, keysGenerated int
+	var createdUserID string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer "+adminKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/model/info":
+			rows := make([]map[string]any, 0, len(models))
+			for _, m := range models {
+				rows = append(rows, map[string]any{
+					"model_name": m.Name,
+					"litellm_params": map[string]any{
+						"model":    m.Target,
+						"api_base": m.APIBase,
+					},
+					"model_info": map[string]any{
+						"id":       m.ID,
+						"db_model": m.DBModel,
+					},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": rows})
+		case "/model/new":
+			var body struct {
+				ModelName     string `json:"model_name"`
+				LiteLLMParams struct {
+					Model   string `json:"model"`
+					APIBase string `json:"api_base"`
+					APIKey  string `json:"api_key"`
+				} `json:"litellm_params"`
+				ModelInfo struct {
+					ID string `json:"id"`
+				} `json:"model_info"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			models = append(models, mockProxyModel{
+				ID:      body.ModelInfo.ID,
+				Name:    body.ModelName,
+				Target:  body.LiteLLMParams.Model,
+				APIBase: body.LiteLLMParams.APIBase,
+				APIKey:  body.LiteLLMParams.APIKey,
+				DBModel: true,
+			})
+			w.WriteHeader(http.StatusOK)
+		case "/model/delete":
+			var body struct {
+				ID string `json:"id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			deletedIDs = append(deletedIDs, body.ID)
+			kept := models[:0]
+			for _, m := range models {
+				if m.ID != body.ID {
+					kept = append(kept, m)
+				}
+			}
+			models = kept
+			w.WriteHeader(http.StatusOK)
+		case "/v2/user/info":
+			if usersCreated == 0 {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			names := make([]string, 0, len(models))
+			for _, m := range models {
+				names = append(names, m.Name)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"user_id": createdUserID, "models": names})
+		case "/user/new":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			createdUserID, _ = body["user_id"].(string)
+			usersCreated++
+			w.WriteHeader(http.StatusCreated)
+		case "/key/info":
+			if keysGenerated == 0 {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			names := make([]string, 0, len(models))
+			for _, m := range models {
+				names = append(names, m.Name)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"info": map[string]any{"user_id": createdUserID, "models": names}})
+		case "/key/generate":
+			keysGenerated++
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, &models, &deletedIDs, &usersCreated, &keysGenerated
+}
+
+func TestSystemLLMSettingsManagedLiteLLMOnboardingLifecycle(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "managed-onboarding.db")
+	store, err := workspace.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open workspace: %v", err)
+	}
+	defer store.Close()
+
+	const adminKey = "sk-litellm-admin-secret-9876543210"
+	litellmServer, proxyModels, deletedIDs, usersCreated, keysGenerated := newManagedLiteLLMMock(t, adminKey, nil)
+
+	cfg := config.Config{
+		Environment:              "local",
+		PublicURL:                "http://tugantry.test",
+		FrontendURL:              "http://tugantry.test",
+		AuthMode:                 "builtin",
+		AdminUsername:            "admin",
+		RuntimeMode:              "kubernetes",
+		LLMProvider:              "litellm",
+		LiteLLMBaseURL:           litellmServer.URL + "/v1",
+		LiteLLMModels:            []string{"deepseek-flash"},
+		LiteLLMAdminKey:          adminKey,
+		LiteLLMUserPrefix:        "tugantry",
+		LiteLLMManageModels:      true,
+		AllowPrivateLLMEndpoints: true,
+		DatabasePath:             dbPath,
+		SessionSecret:            strings.Repeat("s", 32),
+		SessionIdle:              time.Hour,
+		SessionAbsolute:          time.Hour,
+		RequestTimeout:           time.Minute,
+	}
+	srv := New(cfg, nil, &fakeAgent{}, store)
+
+	// Setup must succeed without creating premature LiteLLM users/keys before Onboarding.
+	setupRec := jsonRequest(t, srv, http.MethodPost, "/api/v1/auth/setup", map[string]string{
+		"username":    "admin",
+		"password":    "correct-horse-battery-99",
+		"displayName": "Site Admin",
+		"email":       "admin@example.test",
+	})
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("builtin setup failed: status=%d body=%s", setupRec.Code, setupRec.Body.String())
+	}
+	if *usersCreated != 0 || *keysGenerated != 0 {
+		t.Fatalf("expected LiteLLM user/key provisioning deferred before onboarding, got users=%d keys=%d", *usersCreated, *keysGenerated)
+	}
+	cookie := sessionCookieFromRec(t, setupRec)
+
+	// GET /api/v1/settings/llm reports configured=false, managedByProxy=false so Web Onboarding appears.
+	getRec := jsonRequest(t, srv, http.MethodGet, "/api/v1/settings/llm", nil, cookie)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/settings/llm failed: status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var initial struct {
+		Configured     bool   `json:"configured"`
+		Source         string `json:"source"`
+		ManagedByProxy bool   `json:"managedByProxy"`
+		CanConfigure   bool   `json:"canConfigure"`
+		Provider       string `json:"provider"`
+		BaseURL        string `json:"baseUrl"`
+		ModelID        string `json:"modelId"`
+	}
+	if err := json.NewDecoder(getRec.Body).Decode(&initial); err != nil {
+		t.Fatal(err)
+	}
+	if initial.Configured || initial.ManagedByProxy || !initial.CanConfigure || initial.Source != "none" {
+		t.Fatalf("expected unconfigured managed onboarding state, got %+v", initial)
+	}
+	if initial.Provider != "deepseek" || initial.BaseURL != "https://api.deepseek.com/v1" || initial.ModelID != "deepseek-flash" {
+		t.Fatalf("expected DeepSeek onboarding defaults, got %+v", initial)
+	}
+
+	// Runtime initialize rejects before Onboarding completes.
+	initRec := jsonRequest(t, srv, http.MethodPost, "/api/v1/runtime/initialize", nil, cookie)
+	if initRec.Code != http.StatusServiceUnavailable || !strings.Contains(initRec.Body.String(), `"runtime_model_provisioning_unavailable"`) {
+		t.Fatalf("expected runtime/initialize rejected before onboarding, got %d: %s", initRec.Code, initRec.Body.String())
+	}
+
+	// Self-loop LiteLLM baseUrl must be rejected.
+	loopRec := jsonRequest(t, srv, http.MethodPut, "/api/v1/settings/llm", map[string]any{
+		"provider": "litellm",
+		"baseUrl":  litellmServer.URL + "/v1",
+		"modelId":  "deepseek-flash",
+		"apiKey":   "sk-self-loop-attempt-1234",
+	}, cookie)
+	if loopRec.Code != http.StatusBadRequest || !strings.Contains(loopRec.Body.String(), `"invalid_base_url"`) {
+		t.Fatalf("expected 400 invalid_base_url on LiteLLM self-loop, got %d: %s", loopRec.Code, loopRec.Body.String())
+	}
+
+	// Admin finishes Onboarding with DeepSeek API key.
+	const onboardingKey = "sk-deepseek-onboarding-1234567890"
+	putRec := jsonRequest(t, srv, http.MethodPut, "/api/v1/settings/llm", map[string]any{
+		"provider": "deepseek",
+		"baseUrl":  "https://api.deepseek.com/v1",
+		"modelId":  "deepseek-flash",
+		"models":   []string{"deepseek-flash"},
+		"apiKey":   onboardingKey,
+	}, cookie)
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("onboarding PUT failed: status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+	if strings.Contains(putRec.Body.String(), onboardingKey) || strings.Contains(putRec.Body.String(), adminKey) {
+		t.Fatalf("raw API or admin key leaked in PUT response: %s", putRec.Body.String())
+	}
+	if len(*proxyModels) != 1 || (*proxyModels)[0].Name != "deepseek-flash" || (*proxyModels)[0].Target != "deepseek/deepseek-chat" || (*proxyModels)[0].APIKey != onboardingKey {
+		t.Fatalf("expected LiteLLM DB model registered, got %+v", *proxyModels)
+	}
+	if *usersCreated != 1 || *keysGenerated != 1 {
+		t.Fatalf("expected admin Virtual Key provisioned after onboarding, got users=%d keys=%d", *usersCreated, *keysGenerated)
+	}
+
+	// Catalog now advertises platform litellm provider with deepseek-flash.
+	catRec := jsonRequest(t, srv, http.MethodGet, "/api/v1/models/catalog", nil, cookie)
+	if catRec.Code != http.StatusOK || !strings.Contains(catRec.Body.String(), `"deepseek-flash"`) || !strings.Contains(catRec.Body.String(), `"id":"litellm"`) {
+		t.Fatalf("expected catalog to advertise synced platform model, got %d: %s", catRec.Code, catRec.Body.String())
+	}
+
+	// Updating model list without re-entering API key reuses stored encrypted key and replaces old deployment.
+	firstID := (*proxyModels)[0].ID
+	updateRec := jsonRequest(t, srv, http.MethodPut, "/api/v1/settings/llm", map[string]any{
+		"provider": "deepseek",
+		"baseUrl":  "https://api.deepseek.com/v1",
+		"modelId":  "deepseek-reasoner",
+		"models":   []string{"deepseek-reasoner", "deepseek-flash"},
+	}, cookie)
+	if updateRec.Code != http.StatusOK {
+		t.Fatalf("keyless model update failed: status=%d body=%s", updateRec.Code, updateRec.Body.String())
+	}
+	if len(*deletedIDs) != 1 || (*deletedIDs)[0] != firstID || len(*proxyModels) != 2 {
+		t.Fatalf("expected old DB deployment %q replaced by 2 new deployments, got deleted=%v models=%+v", firstID, *deletedIDs, *proxyModels)
+	}
+
+	// Simulate LiteLLM DB reset: backend self-heals from encrypted DB config on next GET /api/v1/settings/llm.
+	*proxyModels = nil
+	healRec := jsonRequest(t, srv, http.MethodGet, "/api/v1/settings/llm", nil, cookie)
+	if healRec.Code != http.StatusOK || !strings.Contains(healRec.Body.String(), `"configured":true`) {
+		t.Fatalf("expected healed GET /api/v1/settings/llm configured=true, got %d: %s", healRec.Code, healRec.Body.String())
+	}
+	if len(*proxyModels) != 2 || (*proxyModels)[0].APIKey != onboardingKey {
+		t.Fatalf("expected persisted key re-synced into LiteLLM DB on reload, got %+v", *proxyModels)
+	}
+}
+
+func TestSystemLLMSettingsManagedLiteLLMPreseededEnv(t *testing.T) {
+	store, err := workspace.Open(filepath.Join(t.TempDir(), "managed-preseeded.db"))
+	if err != nil {
+		t.Fatalf("open workspace: %v", err)
+	}
+	defer store.Close()
+
+	const adminKey = "sk-litellm-admin-secret-9876543210"
+	seeded := []mockProxyModel{{
+		ID:      "tugantry-seed-deepseek-flash-0",
+		Name:    "deepseek-flash",
+		Target:  "deepseek/deepseek-chat",
+		APIBase: "https://api.deepseek.com/v1",
+		APIKey:  "sk-preseeded-from-tf",
+		DBModel: true,
+	}}
+	litellmServer, proxyModels, deletedIDs, usersCreated, keysGenerated := newManagedLiteLLMMock(t, adminKey, seeded)
+
+	cfg := config.Config{
+		Environment:              "local",
+		PublicURL:                "http://tugantry.test",
+		FrontendURL:              "http://tugantry.test",
+		AuthMode:                 "builtin",
+		AdminUsername:            "admin",
+		RuntimeMode:              "kubernetes",
+		LLMProvider:              "litellm",
+		LiteLLMBaseURL:           litellmServer.URL + "/v1",
+		LiteLLMModels:            []string{"deepseek-flash"},
+		LiteLLMAdminKey:          adminKey,
+		LiteLLMUserPrefix:        "tugantry",
+		LiteLLMManageModels:      true,
+		AllowPrivateLLMEndpoints: true,
+		SessionSecret:            strings.Repeat("s", 32),
+		SessionIdle:              time.Hour,
+		SessionAbsolute:          time.Hour,
+		RequestTimeout:           time.Minute,
+	}
+	srv := New(cfg, nil, &fakeAgent{}, store)
+
+	setupRec := jsonRequest(t, srv, http.MethodPost, "/api/v1/auth/setup", map[string]string{
+		"username":    "admin",
+		"password":    "correct-horse-battery-99",
+		"displayName": "Site Admin",
+		"email":       "admin@example.test",
+	})
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("builtin setup failed: status=%d body=%s", setupRec.Code, setupRec.Body.String())
+	}
+	if *usersCreated != 1 || *keysGenerated != 1 {
+		t.Fatalf("expected pre-seeded proxy to provision Virtual Key during setup, got users=%d keys=%d", *usersCreated, *keysGenerated)
+	}
+	cookie := sessionCookieFromRec(t, setupRec)
+
+	getRec := jsonRequest(t, srv, http.MethodGet, "/api/v1/settings/llm", nil, cookie)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), `"configured":true`) || !strings.Contains(getRec.Body.String(), `"source":"env"`) || !strings.Contains(getRec.Body.String(), `"managedByProxy":false`) {
+		t.Fatalf("expected pre-seeded GET configured=true source=env managedByProxy=false, got %d: %s", getRec.Code, getRec.Body.String())
+	}
+
+	// Admin can still rotate the pre-seeded upstream key through Web Settings.
+	rotateRec := jsonRequest(t, srv, http.MethodPut, "/api/v1/settings/llm", map[string]any{
+		"provider": "deepseek",
+		"baseUrl":  "https://api.deepseek.com/v1",
+		"modelId":  "deepseek-flash",
+		"models":   []string{"deepseek-flash"},
+		"apiKey":   "sk-rotated-in-settings-9999",
+	}, cookie)
+	if rotateRec.Code != http.StatusOK || !strings.Contains(rotateRec.Body.String(), `"source":"database"`) {
+		t.Fatalf("expected admin rotation of pre-seeded model to succeed, got %d: %s", rotateRec.Code, rotateRec.Body.String())
+	}
+	if len(*deletedIDs) != 1 || (*deletedIDs)[0] != "tugantry-seed-deepseek-flash-0" || len(*proxyModels) != 1 || (*proxyModels)[0].APIKey != "sk-rotated-in-settings-9999" {
+		t.Fatalf("expected pre-seeded deployment rotated cleanly, deleted=%v models=%+v", *deletedIDs, *proxyModels)
+	}
+}

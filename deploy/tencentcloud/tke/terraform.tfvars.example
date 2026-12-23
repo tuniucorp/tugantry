@@ -93,5 +93,6 @@ litellm_upstream_model    = "deepseek/deepseek-chat"
 litellm_upstream_base_url = "https://api.deepseek.com/v1"
 llm_model                 = "deepseek-flash"
 # litellm_image           = "ghcr.io/berriai/litellm:v1.114.2"
-# Pass upstream provider key via TF_VAR_llm_api_key="sk-..." or below:
+# Optional: leave unset to configure DeepSeek / OpenAI-compatible keys in the Web Onboarding UI,
+# or pass upstream provider key via TF_VAR_llm_api_key="sk-..." / below:
 # llm_api_key             = "sk-..."

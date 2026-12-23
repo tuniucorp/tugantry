@@ -1312,7 +1312,16 @@ func (s *Server) initializeRuntime(w http.ResponseWriter, r *http.Request) {
 	// the employee LiteLLM user and key before warming an existing Runtime so an
 	// already signed-in employee does not keep stale model permissions.
 	if s.liteLLMClient() != nil {
-		if err := s.prepareLogin(r.Context(), p); err != nil {
+		if s.managesLiteLLMModels() {
+			configured, _ := s.reconcileManagedLiteLLMState(r.Context())
+			if !configured {
+				err := errors.New("system LLM provider must be configured before starting workspace")
+				slog.WarnContext(r.Context(), "reject runtime initialize before system LLM onboarding", "resource_key", p.ResourceKey)
+				writeJSON(w, http.StatusServiceUnavailable, modelProvisioningFailure(r.Context(), "runtime_model_provisioning_unavailable", err))
+				return
+			}
+		}
+		if err := s.reconcileRuntimeCredential(r.Context(), p); err != nil {
 			slog.ErrorContext(r.Context(), "reconcile employee model credential failed", "error", err, "resource_key", p.ResourceKey)
 			writeJSON(w, http.StatusServiceUnavailable, modelProvisioningFailure(r.Context(), "runtime_model_provisioning_unavailable", err))
 			return
@@ -3445,7 +3454,7 @@ func (s *Server) createInitializationSession(principal auth.Principal, token *oa
 	return s.sessions.Create(principal)
 }
 
-func (s *Server) prepareLogin(ctx context.Context, principal auth.Principal) error {
+func (s *Server) reconcileRuntimeCredential(ctx context.Context, principal auth.Principal) error {
 	if err := s.ensureDirectoryUser(ctx, directoryUser(principal)); err != nil {
 		return fmt.Errorf("update employee directory: %w", err)
 	}
@@ -3460,6 +3469,17 @@ func (s *Server) prepareLogin(ctx context.Context, principal auth.Principal) err
 		ResourceKey: principal.ResourceKey, Username: directoryUser(principal).Username,
 		Email: principal.Email, DisplayName: principal.DisplayName,
 	})
+}
+
+func (s *Server) prepareLogin(ctx context.Context, principal auth.Principal) error {
+	if s.managesLiteLLMModels() && !s.isManagedLiteLLMConfigured(ctx) {
+		if err := s.ensureDirectoryUser(ctx, directoryUser(principal)); err != nil {
+			return fmt.Errorf("update employee directory: %w", err)
+		}
+		slog.InfoContext(ctx, "defer LiteLLM credential provisioning until system LLM onboarding completes", "resource_key", principal.ResourceKey)
+		return nil
+	}
+	return s.reconcileRuntimeCredential(ctx, principal)
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	redirectURL := "/"
@@ -3664,6 +3684,14 @@ func (s *Server) getModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, settings)
 }
 func (s *Server) modelCatalog(w http.ResponseWriter, r *http.Request) {
+	if s.managesLiteLLMModels() {
+		s.llmMu.RLock()
+		needsReconcile := s.llmConfigSource == "none"
+		s.llmMu.RUnlock()
+		if needsReconcile {
+			s.reconcileManagedLiteLLMState(r.Context())
+		}
+	}
 	providers := []map[string]any{}
 	if modelsList := s.activeModels(); len(modelsList) > 0 {
 		models := make([]map[string]any, 0, len(modelsList))
