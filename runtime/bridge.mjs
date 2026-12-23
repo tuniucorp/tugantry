@@ -133,7 +133,7 @@ function hasConfiguredModelKey(provider = modelProvider, apiKey = modelAPIKey, l
   if (provider === "litellm") return Boolean(lite && lite !== "unused-local-model-key");
   return Boolean(primary && primary !== "unused-local-model-key");
 }
-const codexModelId = "deepseek-flash";
+let codexModelId = modelId || "deepseek-flash";
 const openAICodexModelId = "gpt-6.2-astra";
 const codexModelAPIKey = process.env.TUGANTRY_LITELLM_CODEX_API_KEY || "";
 const codexRuntimeEngines = new Set(["codex"]);
@@ -236,6 +236,7 @@ async function applyRuntimeLLMConfig(body = {}) {
   }
   modelProvider = nextProvider;
   modelId = nextModelID;
+  codexModelId = nextModelID;
   liteLLMBaseURL = nextBaseURL;
   liteLLMModels = nextModels;
   if (!modelProxyRelay) {

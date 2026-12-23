@@ -127,6 +127,7 @@ type UserProfile = {
     projects?: WorkspaceProjectStorage[];
   };
   litellm: { available: boolean; periodStart?: string; periodEnd?: string; total: LiteLLMMetrics; daily: Array<LiteLLMMetrics & { date: string }> };
+  litellmKeyRotationAvailable?: boolean;
 };
 type GiteaAuth = { state: string; username?: string };
 type AutomationToken = { id: string; name: string; createdAt: string; expiresAt: string; lastUsedAt?: string; scopes?: string[] };
@@ -177,14 +178,18 @@ function redirectToReauthentication() {
   window.location.replace("/api/v1/auth/reauth");
 }
 
+function handleUnauthorizedResponse(errorCode?: string) {
+  const path = authenticationRedirectPath(errorCode);
+  if (activeAuthMode === "builtin") builtinSessionInvalidHandler?.();
+  else if (path === "/api/v1/auth/reauth") redirectToReauthentication();
+  else if (path === "/api/v1/auth/login") redirectToLogin();
+}
+
 async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit) {
   const response = await fetch(input, init);
   if (response.status === 401 && isTuGantryAPIRequest(input, window.location.origin)) {
     const body = await response.clone().json().catch(() => null) as { error?: string } | null;
-    const path = authenticationRedirectPath(body?.error);
-    if (activeAuthMode === "builtin") builtinSessionInvalidHandler?.();
-    else if (path === "/api/v1/auth/reauth") redirectToReauthentication();
-    else if (path === "/api/v1/auth/login") redirectToLogin();
+    handleUnauthorizedResponse(body?.error);
   }
   return response;
 }
@@ -672,8 +677,8 @@ export default function Home() {
   const [llmSetupSkipped, setLlmSetupSkipped] = useState(false);
   const [llmProviderDraft, setLlmProviderDraft] = useState("deepseek");
   const [llmBaseUrlDraft, setLlmBaseUrlDraft] = useState("https://api.deepseek.com/v1");
-  const [llmModelIdDraft, setLlmModelIdDraft] = useState("deepseek-flash");
-  const [llmModelsDraft, setLlmModelsDraft] = useState("deepseek-flash");
+  const [llmModelIdDraft, setLlmModelIdDraft] = useState("deepseek-chat");
+  const [llmModelsDraft, setLlmModelsDraft] = useState("deepseek-chat, deepseek-reasoner");
   const [llmApiKeyDraft, setLlmApiKeyDraft] = useState("");
   const [llmSaving, setLlmSaving] = useState(false);
   const [llmNotice, setLlmNotice] = useState("");
@@ -3329,8 +3334,10 @@ export default function Home() {
 
   async function saveModel(event: FormEvent) {
     event.preventDefault(); setError("");
-    const response = await authenticatedFetch("/api/v1/settings/model", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider: "litellm", modelId: "deepseek-flash" }) });
-    if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error === "runtime_busy" ? "Agent 正在运行，请稍后再初始化" : "DeepSeek 初始化失败"); }
+    const provider = llmSettings?.provider === "deepseek" || llmSettings?.provider === "litellm" ? llmSettings.provider : "litellm";
+    const defaultModelId = llmSettings?.modelId || platformModels[0]?.id || "deepseek-flash";
+    const response = await authenticatedFetch("/api/v1/settings/model", { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, modelId: defaultModelId }) });
+    if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error === "runtime_busy" ? "Agent 正在运行，请稍后再初始化" : "默认模型初始化失败"); }
     setModelReady(true);
   }
 
@@ -3816,6 +3823,11 @@ export default function Home() {
     } finally {
       completedQueueRunIdsRef.current.add(queued.id);
       knownQueueRunIdsRef.current.get(task.id)?.delete(queued.id);
+      setTaskPromptQueues((current) => {
+        const items = current[task.id];
+        if (!items || !items.some((item) => item.id === queued.id)) return current;
+        return { ...current, [task.id]: items.filter((item) => item.id !== queued.id) };
+      });
       setAttachedQueueRunIds((current) => { const next = new Set(current); next.delete(queued.id); return next; });
       if (abortControllersRef.current.get(task.id) === controller) {
         updateTaskMessages(task.id, (all) => finishProcess(all, new Date().toISOString()));
@@ -3824,6 +3836,9 @@ export default function Home() {
         abortControllersRef.current.delete(task.id);
       }
       await refreshTaskRunHistory(task, recoveryVersion);
+      if (selectedTaskIdRef.current === task.id) {
+        void loadAndAttachQueuedPrompt(task);
+      }
     }
   }
 
@@ -3995,9 +4010,7 @@ export default function Home() {
     try {
       let response = await sendOnce();
       if (response.status === 401) {
-        const path = authenticationRedirectPath(typeof response.body?.error === "string" ? response.body.error : undefined);
-        if (path === "/api/v1/auth/reauth") redirectToReauthentication();
-        else if (path === "/api/v1/auth/login") redirectToLogin();
+        handleUnauthorizedResponse(typeof response.body?.error === "string" ? response.body.error : undefined);
         return;
       }
       if (response.status === 425) {
@@ -4008,9 +4021,7 @@ export default function Home() {
           setUploadProgress(0, "uploading");
           response = await sendOnce();
           if (response.status === 401) {
-            const path = authenticationRedirectPath(typeof response.body?.error === "string" ? response.body.error : undefined);
-            if (path === "/api/v1/auth/reauth") redirectToReauthentication();
-            else if (path === "/api/v1/auth/login") redirectToLogin();
+            handleUnauthorizedResponse(typeof response.body?.error === "string" ? response.body.error : undefined);
             return;
           }
         }
@@ -4956,14 +4967,14 @@ export default function Home() {
                   </div>
                   <small>统计来自你的专属 LiteLLM Virtual Key；费用按 Gateway 模型价格以美元估算。</small>
                   <small>输入缓存命中率 = 同期缓存读取 Token ÷ 输入 Token；不是整条响应缓存的请求命中率。未提供数据、无输入或数据异常时显示“—”。</small>
-                </> : <p className="litellm-unavailable">模型用量统计暂不可用。</p>}
-                <div className="litellm-key-management">
+                </> : <p className="litellm-unavailable">{profile.litellmKeyRotationAvailable === false ? "当前环境未启用 LiteLLM 个人配额管理，模型用量统计暂不可用。" : "模型用量统计暂不可用。"}</p>}
+                {profile.litellmKeyRotationAvailable !== false && <div className="litellm-key-management">
                   <div><strong>Virtual Key</strong><small>等同个人模型凭证，只能复制到你信任的 Agent，不要发送给他人。</small></div>
                   <div className="litellm-key-actions">
                     <button className="danger" type="button" onClick={() => { void rotateAndCopyLiteLLMKey(); }} disabled={liteLLMKeyAction !== ""}>{liteLLMKeyAction === "rotate" ? "正在更新并复制…" : "更新 Virtual Key 并复制"}</button>
                   </div>
                   {liteLLMKeyNotice && <p role="status">{liteLLMKeyNotice}</p>}
-                </div>
+                </div>}
               </section>
               {profile.qichacha && showQichachaUsage(profile.qichacha) && <section className="litellm-usage-card" aria-labelledby="qichacha-usage-title">
                 <div className="litellm-usage-heading"><div><p className="eyebrow">QICHACHA</p><h2 id="qichacha-usage-title">企查查使用统计</h2></div><small>{profile.qichacha.periodStart} 至 {profile.qichacha.periodEnd}</small></div>

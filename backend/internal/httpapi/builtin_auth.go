@@ -150,7 +150,29 @@ func (s *Server) changeBuiltinPassword(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	keepSessionID := ""
+	if c, cookieErr := r.Cookie("tugantry_session"); cookieErr == nil {
+		keepSessionID = c.Value
+	}
+	s.revokeBuiltinSessions(p.Username, keepSessionID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) revokeBuiltinSessions(username, keepSessionID string) {
+	revoker, ok := s.sessions.(auth.ResourceSessionRevoker)
+	if !ok {
+		return
+	}
+	normalized := workspace.NormalizeBuiltinUsername(username)
+	if normalized == "" {
+		return
+	}
+	resourceKey := auth.ResourceKey("builtin", normalized)
+	if keepSessionID == "" {
+		revoker.DeleteForResource(resourceKey)
+		return
+	}
+	revoker.DeleteForResourceExcept(resourceKey, keepSessionID)
 }
 
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
@@ -222,6 +244,17 @@ func (s *Server) updateBuiltinUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	passwordReset := patch.Password != nil && strings.TrimSpace(*patch.Password) != ""
+	if user.Disabled || patch.Role != nil || passwordReset {
+		keepSessionID := ""
+		p := r.Context().Value(principalKey).(auth.Principal)
+		if !user.Disabled && patch.Role == nil && strings.EqualFold(user.Username, p.Username) {
+			if c, cookieErr := r.Cookie("tugantry_session"); cookieErr == nil {
+				keepSessionID = c.Value
+			}
+		}
+		s.revokeBuiltinSessions(user.Username, keepSessionID)
+	}
 	writeJSON(w, http.StatusOK, user)
 }
 
@@ -244,5 +277,6 @@ func (s *Server) deleteBuiltinUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.revokeBuiltinSessions(username, "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

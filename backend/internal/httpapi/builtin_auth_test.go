@@ -160,11 +160,15 @@ func TestBuiltinAuthSetupLoginAdminCRUDAndCustomModels(t *testing.T) {
 		t.Fatalf("member listed admin users: status=%d", forbiddenAdmin.Code)
 	}
 
-	// Admin disables alice; subsequent login returns 403.
+	// Admin disables alice; existing active session is immediately revoked and subsequent login returns 403.
 	disabled := true
 	patchRec := jsonRequest(t, s, http.MethodPatch, "/api/v1/admin/users/alice", map[string]any{"disabled": disabled}, adminCookie)
 	if patchRec.Code != http.StatusOK {
 		t.Fatalf("disable member: status=%d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	revokedMe := jsonRequest(t, s, http.MethodGet, "/api/v1/me", nil, aliceCookie)
+	if revokedMe.Code != http.StatusUnauthorized {
+		t.Fatalf("disabled user existing session remained valid: status=%d body=%s", revokedMe.Code, revokedMe.Body.String())
 	}
 	disabledLogin := jsonRequest(t, s, http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "alice",
@@ -174,14 +178,52 @@ func TestBuiltinAuthSetupLoginAdminCRUDAndCustomModels(t *testing.T) {
 		t.Fatalf("disabled login: status=%d body=%s", disabledLogin.Code, disabledLogin.Body.String())
 	}
 
+	// Re-enable alice, create two sessions, verify self password change revokes only the other session.
+	enabled := false
+	if rec := jsonRequest(t, s, http.MethodPatch, "/api/v1/admin/users/alice", map[string]any{"disabled": enabled}, adminCookie); rec.Code != http.StatusOK {
+		t.Fatalf("re-enable member: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	loginA := jsonRequest(t, s, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "alice", "password": "alice-secret-1"})
+	loginB := jsonRequest(t, s, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "alice", "password": "alice-secret-1"})
+	var aliceSessionA, aliceSessionB *http.Cookie
+	for _, c := range loginA.Result().Cookies() {
+		if c.Name == "tugantry_session" {
+			aliceSessionA = c
+		}
+	}
+	for _, c := range loginB.Result().Cookies() {
+		if c.Name == "tugantry_session" {
+			aliceSessionB = c
+		}
+	}
+	if aliceSessionA == nil || aliceSessionB == nil {
+		t.Fatal("missing session cookies on re-enabled alice logins")
+	}
+	pwChange := jsonRequest(t, s, http.MethodPost, "/api/v1/auth/password", map[string]string{
+		"currentPassword": "alice-secret-1",
+		"newPassword":     "alice-secret-2",
+	}, aliceSessionA)
+	if pwChange.Code != http.StatusOK {
+		t.Fatalf("change password: status=%d body=%s", pwChange.Code, pwChange.Body.String())
+	}
+	if rec := jsonRequest(t, s, http.MethodGet, "/api/v1/me", nil, aliceSessionA); rec.Code != http.StatusOK {
+		t.Fatalf("current session revoked on self password change: status=%d", rec.Code)
+	}
+	if rec := jsonRequest(t, s, http.MethodGet, "/api/v1/me", nil, aliceSessionB); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session remained valid after password change: status=%d", rec.Code)
+	}
+
 	// Admin cannot delete themselves.
 	selfDel := jsonRequest(t, s, http.MethodDelete, "/api/v1/admin/users/admin", nil, adminCookie)
 	if selfDel.Code != http.StatusConflict {
 		t.Fatalf("expected 409 deleting self, got %d", selfDel.Code)
 	}
-	// Admin can delete member.
+	// Admin deletes member; remaining active session is immediately revoked.
 	delMember := jsonRequest(t, s, http.MethodDelete, "/api/v1/admin/users/alice", nil, adminCookie)
 	if delMember.Code != http.StatusOK {
 		t.Fatalf("delete member: status=%d body=%s", delMember.Code, delMember.Body.String())
+	}
+	if rec := jsonRequest(t, s, http.MethodGet, "/api/v1/me", nil, aliceSessionA); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("deleted user session remained valid: status=%d", rec.Code)
 	}
 }
