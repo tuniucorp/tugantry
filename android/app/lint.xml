@@ -4,4 +4,8 @@
     <issue id="AndroidGradlePluginVersion">
         <ignore regexp=".*gradle-wrapper\.properties$" />
     </issue>
+    <!-- targetSdk 36 is pinned alongside compileSdk 36 and AGP 8.13.2 per android/AGENTS.md. -->
+    <issue id="OldTargetApi">
+        <ignore regexp=".*app/build\.gradle\.kts$" />
+    </issue>
 </lint>

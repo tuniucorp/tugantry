@@ -1,7 +1,6 @@
 package org.tugantry.app
 
 import android.net.http.SslError
-import android.os.Build
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -39,7 +38,7 @@ internal sealed class ProbeOutcome {
 internal object TlsPinning {
     fun sha256Hex(certBytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 
     fun systemTrustManager(): X509TrustManager {
@@ -86,7 +85,7 @@ internal object TlsPinning {
         if (primary != SslError.SSL_UNTRUSTED && primary != SslError.SSL_IDMISMATCH) return false
         if (!NavigationPolicy.isWorkspace(profile, error.url)) return false
         val host = NavigationPolicy.httpsUri(error.url)?.host ?: return false
-        val x509 = if (Build.VERSION.SDK_INT >= 29) error.certificate?.x509Certificate else null
+        val x509 = error.certificate?.x509Certificate
         val encoded = x509?.encoded ?: return false
         return profile.matchesPinnedCertificate(host, sha256Hex(encoded))
     }

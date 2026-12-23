@@ -116,3 +116,9 @@ jobs:
       - name: Run Android unit tests and lint
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest lintRelease
+
+      - name: Print Android lint report on failure
+        if: failure()
+        working-directory: android
+        run: |
+          find app/build -maxdepth 6 -name 'lint-results-*.txt' -print -exec cat {} + || true
