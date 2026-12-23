@@ -27,9 +27,11 @@ internal object ServerUrls {
     private val hex64 = Regex("^[0-9a-f]{64}$")
 
     fun normalizeHttpsOrigin(raw: String?): String? {
-        val trimmed = raw?.trim().orEmpty()
+        val nonNull = raw ?: return null
+        if (nonNull.any { it == '\n' || it == '\r' || it == '\t' || it.isISOControl() }) return null
+        val trimmed = nonNull.trim()
         if (trimmed.isEmpty() || trimmed.length > 512) return null
-        if (trimmed.any { it.isWhitespace() || it.isISOControl() } || '\\' in trimmed) return null
+        if (trimmed.any { it.isWhitespace() } || '\\' in trimmed) return null
         val withScheme = when {
             "://" in trimmed -> trimmed
             ':' in trimmed && !trimmed.contains('.') && !trimmed.startsWith("[") -> return null
