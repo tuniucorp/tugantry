@@ -1,7 +1,9 @@
-# Xiaohongshu CLI dependency lock
+# Xiaohongshu CLI 依赖锁定
 
-`pyproject.toml` and `uv.lock` are copied unchanged from upstream tag `v0.6.4`, commit `368b1cf58e4c7548c82073b949577e38ed2cb39a`.
+**简体中文** | [English](README.en.md)
 
-The Runtime build exports hash-pinned requirements from the lock and installs them from the Infra Nexus PyPI proxy with pip using `--require-hashes --no-deps`, then installs the fixed PyPI distribution `xiaohongshu-cli==0.6.4` without dependency resolution. No public fallback index is configured. This keeps VAT builds independent of GitHub and public PyPI while preserving the reviewed dependency graph.
+`pyproject.toml` 与 `uv.lock` 原样锁自上游标签 `v0.6.4`（commit `368b1cf58e4c7548c82073b949577e38ed2cb39a`）。
 
-When upgrading, review the upstream source and lock, replace both files together, update the fixed image version, and run the Runtime image tests before release.
+Runtime 镜像构建时会从锁定文件导出带哈希校验的依赖列表并通过 `--require-hashes --no-deps` 安装，随后安装固定版本的发行包 `xiaohongshu-cli==0.6.4` 且不再重新解析依赖，从而在保证依赖图可审计的前提下维持可复现构建。
+
+升级时请先审计上游源码与锁定文件、同步替换两个文件并更新固定镜像版本，然后在发布前运行 Runtime 镜像单测。

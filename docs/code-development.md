@@ -1,25 +1,25 @@
-# Code Development & Git Workflow
+# 代码开发与 Git 协作工作流
 
-**English** | [简体中文](zh-CN/code-development.md)
+**简体中文** | [English](en/code-development.md)
 
-TuGantry provides an integrated **SCM / Git Pull Request workflow** so developers and agents can iterate inside task-isolated worktrees, inspect diffs, and open Pull Requests only after explicit user confirmation.
+TuGantry 内置 **SCM / Git PR 协作能力**，允许开发者与 Agent 在项目与任务隔离工作区中完成编码、审查差异并在浏览器确认后创建 Pull Request。
 
-## 1. Workspace Model
+## 1. 工作区模型
 
-1. **Authoritative Project Repository**: Each project links to a Git repository URL and a configured target branch (such as `main` or `develop`).
-2. **Task-Isolated Branches**: Every task checks out its own local Git worktree and task branch, allowing parallel tasks without cross-contamination.
-3. **Credential-Free Runtime**: Git tokens remain inside Backend. Inside Agent pods, controlled `scm` / `gitea` CLI proxies fetch updates, paginate diffs, and bind PR previews without exposing raw credentials.
+1. **项目权威仓库**：创建项目时关联 Git 仓库地址并配置默认目标分支（如 `main` 或 `develop`）。
+2. **任务隔离分支**：每个任务基于项目分支检出独立的本地 Git worktree 与任务分支，多任务并行开发互不干扰。
+3. **无凭证 Runtime**：Git 访问令牌或个人凭证均由 Backend 托管，Agent Runtime 仅调用受控 `scm` / `gitea` CLI 向 Backend 请求拉取、差异分页和 PR 预览操作。
 
-## 2. Standard Workflow
+## 2. 标准协作步骤
 
-1. **Implement & Verify**: The agent edits files and runs project test suites inside its task worktree.
-2. **Sync Baseline**: Before preparing a PR, sync updates from the project's base branch and resolve any conflicts.
-3. **Diff Review & Confirmation Boundary**:
-   - `scm pr-diff` / `gitea pr-diff` paginates full repository changes;
-   - `scm prepare-pr` binds the PR title and description to the exact reviewed diff digest and emits a preview card;
-   - Agents cannot merge protected target branches directly; actual `create-pr` execution happens in Backend only after user confirmation on the UI card.
+1. **开发与自测**：Agent 在任务 worktree 中修改代码，并在隔离环境中运行单元与集成测试。
+2. **同步最新基线**：在准备合入前，提示 Agent 执行项目分支更新与差异比对，避免基于过期基线提单。
+3. **差异预览与确认边界**：
+   - `scm pr-diff` / `gitea pr-diff` 分页读取完整变更差异；
+   - `scm prepare-pr` 将 PR 标题、描述绑定到当前差异摘要并生成预览卡片；
+   - Agent 不可越权直接合并受保护分支，真实 `create-pr` 操作需由用户在前端卡片确认后通过 Backend 执行。
 
-## 3. Environment Configuration
+## 3. 环境变量配置
 
-- Set `GITEA_URL` in `.env` (pointing to your self-hosted Gitea or compatible Git host) and store personal Git credentials in UI Settings so Backend injects authenticated context strictly for allowed repository actions.
-- The local helper script [scripts/gitea-release-pr.py](../scripts/gitea-release-pr.py) reads `GITEA_API_URL`, `GITEA_REPO`, and `GITEA_RELEASE_TOKEN` from environment variables with zero hardcoded private hostnames.
+- 在 `.env` 中配置 `GITEA_URL`（如自建 Gitea 服务地址）并在用户设置页绑定个人 Git 访问凭证，Backend 会将 Git HTTP/API 凭据注入受限的仓库操作上下文，避免泄露给 Runtime 容器环境。
+- 仓库本地辅助脚本 [scripts/gitea-release-pr.py](../scripts/gitea-release-pr.py) 支持通过 `GITEA_API_URL`、`GITEA_REPO` 和 `GITEA_RELEASE_TOKEN` 环境变量进行配置，无任何硬编码私有域名。

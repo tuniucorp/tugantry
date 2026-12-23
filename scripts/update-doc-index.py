@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 AGENTS_MAX_BYTES = 4_000
 H1_REQUIRED_DOCS = (
     'README.md',
-    'README.zh-CN.md',
+    'README.en.md',
     'docs/README.md',
     'docs/architecture.md',
     'docs/automation-api.md',
@@ -26,15 +26,15 @@ H1_REQUIRED_DOCS = (
     'docs/help-tutorials.md',
     'docs/kubernetes-deployment.md',
     'docs/plugins.md',
-    'docs/zh-CN/README.md',
-    'docs/zh-CN/architecture.md',
-    'docs/zh-CN/automation-api.md',
-    'docs/zh-CN/code-development.md',
-    'docs/zh-CN/deployment.md',
-    'docs/zh-CN/development.md',
-    'docs/zh-CN/help-tutorials.md',
-    'docs/zh-CN/kubernetes-deployment.md',
-    'docs/zh-CN/plugins.md',
+    'docs/en/README.md',
+    'docs/en/architecture.md',
+    'docs/en/automation-api.md',
+    'docs/en/code-development.md',
+    'docs/en/deployment.md',
+    'docs/en/development.md',
+    'docs/en/help-tutorials.md',
+    'docs/en/kubernetes-deployment.md',
+    'docs/en/plugins.md',
 )
 
 # Historical ADR number collisions frozen prior to CI uniqueness enforcement.

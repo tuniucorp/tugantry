@@ -1,93 +1,93 @@
-# Volcengine VKE Standard Production Deployment
+# 火山引擎 VKE 标准生产版编排模板
 
-**English** | [简体中文](README.zh-CN.md)
+**简体中文** | [English](README.en.md)
 
-This template provisions a **production-grade Volcengine Kubernetes Engine (VKE)** environment for **TuGantry** (`RUNTIME_MODE=kubernetes`) using **OpenTofu / Terraform** (`volcengine/volcengine`) and renders a self-contained Kustomize overlay on top of [deploy/k8s/](../../k8s/kustomization.yaml).
+本目录提供基于 **OpenTofu / Terraform**（`volcengine/volcengine`）的**火山引擎容器服务（VKE）标准生产版**一键基础设施编排与 Kustomize 渲染模板，直接复用并叠加 [deploy/k8s/](../../k8s/kustomization.yaml) 核心多租户架构（`RUNTIME_MODE=kubernetes`）。
 
-**Model-Independent by Design:** Volcengine credentials (`VOLCENGINE_ACCESS_KEY` / `VOLCENGINE_SECRET_KEY`) manage **cloud infrastructure only** (VPC, NAT, VKE, EBS CSI, TOS, optional RDS). Your LLM provider (`DeepSeek`, `LiteLLM`, `OpenAI-compatible`, `Anthropic`, `OneAPI`, `vLLM`, or `Ollama`) stays completely independent and uncoupled.
+**坚持模型与云基建彻底解耦：** 火山云凭证（`VOLCENGINE_ACCESS_KEY` / `VOLCENGINE_SECRET_KEY`）只负责创建云基础设施（VPC、NAT、VKE、云盘 CSI、TOS、可选 RDS）；大模型层（`DeepSeek`、`LiteLLM`、`OpenAI 兼容接口`、`Anthropic`、`OneAPI`、`vLLM`、`Ollama` 等）保持完全独立，不绑定任何云厂商模型。
 
 ---
 
-## 1. Architecture & Resources Provisioned
+## 1. 创建的资源与架构清单
 
-| Layer | Volcengine Resource | Purpose |
+| 层次 | 火山引擎资源 | 作用说明 |
 | --- | --- | --- |
-| **Network** | `volcengine_vpc`, public + multi-AZ `/20` private `volcengine_subnet`, `volcengine_nat_gateway`, `volcengine_eip_address`, `volcengine_snat_entry`, `volcengine_route_table` | Isolates worker nodes, `VpcCniShared` pods, and optional RDS in private subnets with NAT outbound egress |
-| **Security** | `volcengine_security_group`, `volcengine_security_group_rule` | Intra-VPC communication + controlled outbound egress |
-| **Kubernetes** | `volcengine_vke_cluster`, auto-scaling `volcengine_vke_node_pool`, `volcengine_vke_addon` (`core-dns`, `metrics-server`), `volcengine_vke_kubeconfig`, `runtime-image-cache` DaemonSet (`enable_runtime_image_cache = true`) | Managed control plane, required cluster DNS/metrics add-ons (`core-dns` tuned to `100m/170Mi` requests so 2-vCPU nodes can schedule), ECS worker pool (`100Gi` `ESSD_PL0` root disks), and node runtime/browser image pre-warming |
-| **Storage CSI** | `volcengine_vke_addon` (`csi-ebs`, optional `snapshot-controller`) + `StorageClass` `tugantry-ebs-retain` | Dynamic per-user `10Gi` `ReadWriteOnce` workspace PVCs (`reclaimPolicy: Retain`, `WaitForFirstConsumer`) |
-| **Object Storage** | `volcengine_tos_bucket` + scoped `volcengine_iam_user` / `volcengine_iam_policy` / `volcengine_iam_access_key` | Private TOS bucket accessed over VPC-internal `https://tos-s3-<region>.ivolces.com` with single-bucket RW credentials |
-| **Database** | Bundled `postgres.yaml` on EBS PVC (default) **or** optional `volcengine_rds_postgresql_instance` | Shared control-plane PostgreSQL 16+ inside the private VPC |
-| **Authentication** | `auth_mode = "oidc"` (external OIDC SSO or bundled **Keycloak 26** via `enable_keycloak = true` under `/auth`, `schema=keycloak`) | Enterprise SSO sign-in (`OIDC_ADMIN_ROLE` / `OIDC_ADMIN_USERS`), or turnkey user lifecycle console at `/auth/admin` (`kcadmin`) when no external IdP exists |
-| **LLM Gateway** | Bundled `tugantry-litellm` (`enable_litellm = true`, `schema=litellm` in PostgreSQL) **or** external/direct LLM (`enable_litellm = false`) | Isolates upstream provider keys (`tugantry-litellm-secrets`) while control plane mints per-user Virtual Keys and 30-day telemetry |
-| **Optional Workers & Extensions** | `enable_workers = true` ([deploy/k8s/workers/](../../k8s/workers/)), `enable_video_library`, `--extension-dir` | Modular sidecar workers (`markitdown`, `chart`, `media`, `ocr-adapter`, `qichacha`, `gcx`, `video-index`, `xiaohongshu`), TOS-backed Video/Semantic Image Library, plus external extension Kustomize overlays without core code changes |
-| **Registry (Optional)** | Optional `volcengine_cr_registry`, `volcengine_cr_vpc_endpoint`, `volcengine_cr_namespace`, `volcengine_cr_repository` (`enable_volcengine_cr = true`) | Private OCI registry (`Micro` or `Enterprise`) bound to VKE VPC with auto-wired `volcengine-cr-pull-secret` (covers platform + enabled worker repos + `cr_additional_repositories`) |
-| **Ingress** | Optional **Apache APISIX** Helm release (`apisix` + `apisix-ingress-controller` in etcd-free `yaml` mode + Volcengine public CLB) or VKE ALB | Unified gateway: `proxy-buffering` disabled for SSE, `3600s` backend timeouts via `BackendTrafficPolicy`, WebSocket, optional L4 FRP TCP stream, and optional `key-auth`-protected `/egress/*` API relay (`enable_apisix_egress = true`) |
+| **网络层** | `volcengine_vpc`、公网子网 + 多可用区 `/20` 私有子网、`volcengine_nat_gateway`、`volcengine_eip_address`、`volcengine_snat_entry`、`volcengine_route_table` | Worker 节点、`VpcCniShared` Pod 与可选 RDS 部署在私有子网，通过 NAT 网关统一访问公网镜像与外部 API |
+| **安全层** | `volcengine_security_group`、`volcengine_security_group_rule` | VPC 内网互通 + 可控出网策略 |
+| **VKE 集群** | `volcengine_vke_cluster`、自动扩缩容 `volcengine_vke_node_pool`、`volcengine_vke_addon`（`core-dns`、`metrics-server`）、`volcengine_vke_kubeconfig`、`runtime-image-cache` DaemonSet（`enable_runtime_image_cache = true`） | 托管控制面、必选集群 DNS/监控组件（`core-dns` 默认已调优为 `100m/170Mi` 请求以兼容 2 vCPU 节点）、ECS 工作节点池（`100Gi` `ESSD_PL0` 系统盘）及节点运行时镜像预热 |
+| **块存储 CSI** | `volcengine_vke_addon`（`csi-ebs`、可选 `snapshot-controller`）+ `StorageClass` `tugantry-ebs-retain` | 为每用户 Runtime Pod 动态挂载 `10Gi` `ReadWriteOnce` 独立云盘 PVC（`Retain` + `WaitForFirstConsumer` 支持多可用区调度） |
+| **对象存储** | `volcengine_tos_bucket` + 最小权限 `volcengine_iam_user` / `volcengine_iam_policy` / `volcengine_iam_access_key` | 创建私有 TOS Bucket 与单桶读写子账号密钥，默认走同地域内网端点 `https://tos-s3-<region>.ivolces.com` |
+| **数据库** | 默认内置 `postgres.yaml`（挂 EBS PVC）**或**可选 `volcengine_rds_postgresql_instance` | 私有子网控制面 PostgreSQL 16+ 数据库 |
+| **身份认证** | 默认 `auth_mode = "oidc"`（对接企业已有 SSO，或默认启用内置 **Keycloak 26** `/auth` 与 `schema=keycloak`） | 支持外部 SSO 与 `OIDC_ADMIN_ROLE` / `OIDC_ADMIN_USERS` 指定管理员；若暂无外部 IdP，自动提供 `/auth/admin`（`kcadmin`）统一管理成员账号 |
+| **LLM 网关** | 默认内置 `tugantry-litellm`（`enable_litellm = true`，复用数据库 `?schema=litellm`）**或** `enable_litellm = false` 外部/直连模式 | 上游模型 Key 隔离于 `tugantry-litellm-secrets`，控制面为每位用户动态签发 Virtual Key 与 30 天用量统计 |
+| **可选 Worker 与扩展插件** | `enable_workers = true`（[deploy/k8s/workers/](../../k8s/workers/)）、`enable_video_library`、`--extension-dir` | 按需启用通用 Worker（`markitdown`、`chart`、`media`、`ocr-adapter`、`qichacha`、`gcx`、`video-index`、`xiaohongshu`）、基于 TOS 的视频/语义图片库，以及无需改动核心源码的外部扩展插件叠加 |
+| **镜像仓库（可选）** | 可选 `volcengine_cr_registry`、`volcengine_cr_vpc_endpoint`、`volcengine_cr_namespace`、`volcengine_cr_repository`（`enable_volcengine_cr = true`） | 与 VKE 同 VPC 内网打通的私有 OCI 仓库（`Micro` 或 `Enterprise`），自动创建平台与 Worker 仓库（及 `cr_additional_repositories`）并注入 `volcengine-cr-pull-secret` |
+| **统一网关** | 可选通过 Helm 部署 **Apache APISIX**（无 `etcd` 的 `yaml` 模式 + `apisix-ingress-controller` + 火山公网 CLB）或切换 ALB | 统一承接 Web/SSE（全局关闭 `proxy-buffering`、`BackendTrafficPolicy` `3600s` 超时）、WebSocket、可选 FRP L4 TCP 隧道，以及可选带 `key-auth` 鉴权的 `/egress/*` API 出口中转（`enable_apisix_egress = true`） |
 
 ---
 
-## 2. Prerequisites
+## 2. 前置条件
 
-1. **CLI Tools**: `terraform` (`>= 1.5`) or `tofu` (`OpenTofu`), `kubectl`, and optionally `helm` (`install_apisix_helm = true`).
-2. **Volcengine IAM Credentials**: A Volcengine `AccessKey ID` and `SecretAccessKey` permitted to create VPC, ECS/VKE, NAT/EIP/CLB, TOS, IAM sub-users/policies, and (when enabled) RDS PostgreSQL or Container Registry (CR).
-3. **Container Images**: Build and push the platform images (`tugantry-backend`, `tugantry-frontend`, `tugantry-runtime-pi`, `tugantry-runtime-codex`, `tugantry-browser`) to your existing Harbor, GHCR, or an optional Volcengine CR instance enabled via `enable_volcengine_cr = true` — see [Kubernetes Guide](../../../docs/kubernetes-deployment.md) or use the K8s/Kaniko pipeline in [Jenkins Guide](../../jenkins/README.md).
-4. **Independent LLM API Key**: Used by bundled `tugantry-litellm` (`tugantry-litellm-secrets`) by default—or by `tugantry-backend` (`tugantry-model-secrets`) when `enable_litellm = false`. Pass via `TF_VAR_llm_api_key` or fill `generated/k8s/secret.yaml` in split mode.
+1. **本地工具**：`terraform`（`>= 1.5`）或 `tofu`（OpenTofu）、`kubectl`，以及（当 `install_apisix_helm = true` 时）`helm`。
+2. **火山云 IAM 凭证**：具备 VPC、ECS/VKE、NAT/EIP/CLB、TOS、IAM 子账号与策略管理权限（开启 `enable_rds_postgresql = true` 或 `enable_volcengine_cr = true` 时还需对应 RDS / CR 权限）。
+3. **容器镜像**：按 [Kubernetes 多租户部署指南](../../../docs/kubernetes-deployment.md) 构建并推送镜像至已有 Harbor、GHCR，或在本模板中设置 `enable_volcengine_cr = true` 自动创建并接入火山引擎容器镜像服务（CR）；如需通过 Jenkins（Kaniko）远程构建推送，可直接复用根目录 [Jenkinsfile](../../../Jenkinsfile) 与 [Jenkins 发布指南](../../jenkins/README.md)。
+4. **独立大模型 API Key**：默认用于内置 `tugantry-litellm`（注入 `tugantry-litellm-secrets`）；当设 `enable_litellm = false` 时改用于 `tugantry-model-secrets`。可通过 `TF_VAR_llm_api_key` 传入，或在分步模式下手动编辑 `generated/k8s/secret.yaml`。
 
 ---
 
-## 3. Quick Start
+## 3. 快速部署
 
 ```bash
 cd deploy/volcengine/vke
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars: set public_domain, image_registry, and any independent LLM settings.
+# 按需修改 terraform.tfvars 中的 public_domain、image_registry 及独立模型参数
 
-export VOLCENGINE_ACCESS_KEY="<your-volcengine-ak>"
-export VOLCENGINE_SECRET_KEY="<your-volcengine-sk>"
+export VOLCENGINE_ACCESS_KEY="<你的火山云_AK>"
+export VOLCENGINE_SECRET_KEY="<你的火山云_SK>"
 
-# Optional: pass your independent LLM API key at deploy time
-export TF_VAR_llm_api_key="<your-deepseek-or-llm-key>"
+# 独立传入大模型 API Key（与火山云凭证完全解耦）
+export TF_VAR_llm_api_key="<你的_DeepSeek_或兼容模型_API_Key>"
 
 ./deploy.sh
 ```
 
-What `./deploy.sh` does:
-1. Runs `terraform init` and `terraform apply` to provision VKE, VPC, TOS, and optional RDS.
-2. Renders secret-free/secret-separated manifests into gitignored `generated/k8s/` (mode `0600` on `kubeconfig` and `secret.yaml`), defaulting to `auth_mode = "oidc"` with bundled Keycloak (auto-skipped if external `oidc_issuer` is set) and pre-generating random `admin_initial_password` (`admin`) and `keycloak_admin_password` (`kcadmin`).
-3. Copies `deploy/k8s/*.yaml` into `generated/k8s/base/` so `kubectl apply -k generated/k8s/` works natively under Kustomize `LoadRestrictionsRootOnly`.
-4. Optionally installs **Apache APISIX** (`etcd.enabled = false`, API-driven `yaml` mode + `apisix-ingress-controller`) via Helm with Volcengine public CLB annotations, then applies secrets and Kustomize manifests (including `BackendTrafficPolicy`) after running `scripts/verify-vat-rbac.sh`.
+`./deploy.sh` 会自动完成以下步骤：
+1. 执行 `terraform init` / `terraform apply` 拉起 VPC、VKE、TOS 及可选 RDS。
+2. 在 git 忽略的 `generated/` 目录生成 `kubeconfig`（`0600`）和 `generated/k8s/secret.yaml`（`0600`）；默认采用 `auth_mode = "oidc"` 并自动启用内置 Keycloak（填写外部 `oidc_issuer` 时自动跳过），随机预生成初始账号密码（`tofu output -raw admin_initial_password`）与 Keycloak 控制台管理员密码（`tofu output -raw keycloak_admin_password`）。
+3. 把 `deploy/k8s/*.yaml` 同步进 `generated/k8s/base/`，确保 `kubectl apply -k generated/k8s/` 原生符合 Kustomize 根目录加载规范。
+4. 可选通过 Helm 安装带火山 CLB 注解的 **Apache APISIX**（无 `etcd` 模式 + `apisix-ingress-controller`），校验 RBAC 后应用密钥与 Kustomize 清单（含 `BackendTrafficPolicy`）并等待核心组件就绪。
 
-### Split Mode (Provision Infra First, Apply Kubernetes Later)
+### 分步执行（先拉基础设施、后人工填 Key 或内网发布）
 
-If `cluster_public_access = false` or you want to fill `generated/k8s/secret.yaml` manually before starting the backend:
+若设为私有 API Server（`cluster_public_access = false`），或暂未传入 `TF_VAR_llm_api_key` 想先拉起集群：
 
 ```bash
 ./deploy.sh --infra-only
-# Inspect/edit generated/k8s/secret.yaml (set your LLM key and optional TLS/OIDC secrets)
+# 编辑 generated/k8s/secret.yaml 填入真实大模型 Key / TLS / OIDC 密钥
 ./deploy.sh --k8s-only
 ```
 
 ---
 
-## 4. Using Standalone Volcengine EBS Storage on an Existing VKE Cluster
+## 4. 已有 VKE 集群仅补充多租户 EBS 存储类
 
-If you already operate a VKE cluster (with `csi-ebs` installed) and only need the Volcengine `ReadWriteOnce` StorageClass for per-user workspace isolation:
+如果你的企业已有 VKE 集群（已装好 `csi-ebs`），只需直接补充兼容 `deploy/k8s/` 的保留型 EBS StorageClass：
 
 ```bash
 kubectl apply -k deploy/volcengine/vke/k8s/
-# Optional (requires snapshot-controller CRD):
+# 可选（需集群已安装 snapshot-controller CRD）：
 # kubectl apply -f deploy/volcengine/vke/k8s/storage-snapshot.yaml
 ```
 
-Then set `RUNTIME_STORAGE_CLASS: "tugantry-ebs-retain"` in [deploy/k8s/configmap.yaml](../../k8s/configmap.yaml).
+随后在 [deploy/k8s/configmap.yaml](../../k8s/configmap.yaml) 中设置 `RUNTIME_STORAGE_CLASS: "tugantry-ebs-retain"` 即可。
 
 ---
 
-## 5. Independent LLM Provider Examples
+## 5. 独立模型配置示例
 
-TuGantry binds zero cloud-provider LLM credentials. Configure any provider in `terraform.tfvars`:
+在 `terraform.tfvars` 中自由切换任意模型接入方式，无需依赖火山云模型服务：
 
-- **Default In-Cluster LiteLLM Proxy (`enable_litellm = true`, recommended)**:
+- **默认内置集群 LiteLLM Proxy 网关（推荐，`enable_litellm = true`）**：
   ```hcl
   enable_litellm            = true
   litellm_upstream_model    = "deepseek/deepseek-chat"
@@ -95,7 +95,7 @@ TuGantry binds zero cloud-provider LLM credentials. Configure any provider in `t
   llm_model                 = "deepseek-flash"
   llm_models                = "deepseek-flash"
   ```
-- **DeepSeek Direct (disabling bundled LiteLLM)**:
+- **DeepSeek 官方直连（关闭内置 LiteLLM）**：
   ```hcl
   enable_litellm              = false
   llm_provider                = "deepseek"
@@ -104,26 +104,26 @@ TuGantry binds zero cloud-provider LLM credentials. Configure any provider in `t
   llm_models                  = "deepseek-flash"
   allow_private_llm_endpoints = false
   ```
-- **External LiteLLM / OneAPI / OpenAI-Compatible Gateway** (inside the VPC or external):
+- **已有外部 LiteLLM / OneAPI / vLLM 网关**：
   ```hcl
   enable_litellm              = false
-  llm_provider                = "openai-compatible" # or "litellm" + litellm_admin_key
+  llm_provider                = "openai-compatible" # 若接入外部企业 LiteLLM 管理端，可设为 "litellm" 并填写 litellm_admin_key
   llm_base_url                = "https://llm-gateway.example.com/v1"
   llm_model                   = "deepseek-chat"
   llm_models                  = "deepseek-chat"
-  allow_private_llm_endpoints = false # set true only for VPC/private HTTP(S) gateways
+  allow_private_llm_endpoints = false # 若网关在 VPC 内网可改为 true
   ```
 
 ---
 
-## 6. Production Operational Notes
+## 6. 生产运维注意事项
 
-- **VKE Core Add-ons (`core-dns`, `metrics-server`, `csi-ebs`)**: VKE clusters created via OpenAPI/Terraform do not install `core-dns` or `metrics-server` automatically, and VKE's built-in `core-dns` default requests `2` vCPU / `4Gi` per replica (which fails to schedule on 2-vCPU nodes such as `ecs.g3i.large`). This template installs `core-dns` (defaulting `coredns_addon_config` to `100m/170Mi` requests, `500m/512Mi` limits) and `metrics-server` before `csi-ebs`. If an addon already exists in your VKE region/version, set `install_<addon>_addon = false` or run `terraform import` (`<cluster_id>:<addon_name>`).
-- **Retained Tenant EBS Volumes**: `tugantry-ebs-retain` sets `reclaimPolicy: Retain` so deleting a PVC preserves the underlying Volcengine EBS disk (`PV` moves to `Released`) until an operator explicitly reclaims or snapshots it.
-- **Domain, ICP Filing & HTTPS**: Mainland China public HTTP/HTTPS services on ports `80`/`443` require an ICP-filed domain and TLS secret (`ingress_tls_secret_name`, or cert-manager / CLB TLS termination). For internal or temporary raw CLB IP evaluation (`public_domain = ""`), set `enable_self_signed_https = true` so `deploy.sh` generates a local Root CA + IP-SAN TLS secret under `generated/tls/`, configures APISIX `fallbackSNI`, enables `COOKIE_SECURE=true`, and redirects `:80 -> :443` when `enable_https_redirect = true`.
-- **Ingress Alternatives**: Set `install_apisix_helm = false` when connecting an existing enterprise **APISIX** cluster or **Volcengine ALB / Envoy Gateway**.
-- **Mainland Network Mirrors**: Because Docker Hub (`apache/apisix`, `apache/apisix-ingress-controller`) and `ghcr.io` (`api7/adc`, `ghcr.io/berriai/litellm`) can be throttled from Mainland China VPC NAT egress, set `apisix_docker_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io"`, `apisix_image_tag = "3.21.0-debian"`, and `apisix_ghcr_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/ghcr.io"` (plus optional `litellm_image` pointing to your private Volcengine CR / Harbor mirror) in `terraform.tfvars`, override `image_registry` for Volcengine CR / Harbor, and configure provider mirrors if Terraform Registry access is slow.
-- **Volcengine IAM Eventual Consistency**: Occasionally `volcengine_iam_user.tos_writer[0]` reports `root object was present, but now absent` immediately after creation; wait a few seconds or run `terraform import 'volcengine_iam_user.tos_writer[0]' <name_prefix>-tos-rw` and re-run `apply`.
-- **RDS TLS**: With `enable_rds_postgresql = true`, default `rds_ssl_mode = "require"` encrypts traffic inside the VPC (`PG_RELAX_SSL=true`). For strict `sslmode=verify-full`, mount the Volcengine RDS CA bundle (`SSL_CERT_FILE`) and set `rds_ssl_mode = "verify-full"`.
-- **Optional Managed Volcengine CR (`enable_volcengine_cr = true`)**: Provisions a private Volcengine CR instance (`cr_registry_type = "Micro"` by default, or `"Enterprise"` for 99.9% SLA and P2P acceleration), binds a `volcengine_cr_vpc_endpoint` to the VKE VPC, pre-creates the `cr_namespace_name` namespace and 5 platform repositories, switches `image_registry` automatically (unless overridden), and renders `volcengine-cr-pull-secret` into `generated/k8s/secret.yaml` and all TuGantry pods/ServiceAccounts. On first provisioning with a brand-new CR, run `./deploy.sh --infra-only`, enable `cr_public_endpoint_enabled = true` with `cr_public_endpoint_acl_cidrs` if pushing from outside the VPC, push the 5 images to the `cr_image_registry` output, and then run `./deploy.sh --k8s-only`. When `delete_protection_enabled = false`, destroying CR sets `delete_immediately = true` so test instances are removed immediately.
-- **Teardown**: Set `delete_protection_enabled = false` in `terraform.tfvars`, apply once, remove CCM-managed LoadBalancer and workload resources first (`helm uninstall apisix -n ingress-apisix`, `kubectl delete ns tugantry`, and any `Released` PVs/EBS volumes you no longer need), then run `./deploy.sh --destroy`.
+- **VKE 核心 Add-on（`core-dns`、`metrics-server`、`csi-ebs`）**：通过 OpenAPI / Terraform 创建的 VKE 集群不会自动安装 `core-dns` 与 `metrics-server`，且 VKE 内置的 `core-dns` 默认请求 `2C / 4GiB`（在 `ecs.g3i.large` 等 2 vCPU 节点上会 `Insufficient cpu` 无法调度）。本模板会在部署 `csi-ebs` 之前自动安装 `core-dns`（通过 `coredns_addon_config` 默认设置 `100m/170Mi` 请求、`500m/512Mi` 上限）和 `metrics-server`。如遇地域/版本已预装组件，可设 `install_<addon>_addon = false` 或用 `terraform import` 纳管（`<cluster_id>:<addon_name>`）。
+- **租户云盘 Retain 保护**：`tugantry-ebs-retain` 采用 `reclaimPolicy: Retain`，删除 PVC 后底层火山 EBS 卷不会自动销毁（PV 保持 `Released` 状态），需运维确认后再快照归档或释放。
+- **域名备案与 HTTPS**：中国大陆地域开放公网 `80`/`443` 服务需使用已完成 ICP 备案的域名，并配置 `ingress_tls_secret_name`（或结合 cert-manager / CLB 证书终止 TLS）。若仅用于内网或无域名纯 CLB IP 临时验证（`public_domain = ""`），可开启 `enable_self_signed_https = true`，由 `deploy.sh` 自动签发带 IP SAN 的本地自签 CA 与服务端证书（生成在 `generated/tls/`）、配置 APISIX `fallbackSNI`、启用 `COOKIE_SECURE=true` 及 `:80 -> :443` 跳转。
+- **替换网关**：如果复用企业现有的 **APISIX** 集群或火山 **ALB / Envoy Gateway**，将 `install_apisix_helm = false` 即可。
+- **国内网络加速与镜像源**：国内地域 NAT 出网访问 Docker Hub（`apache/apisix`、`apache/apisix-ingress-controller`）与 `ghcr.io`（`api7/adc`、`ghcr.io/berriai/litellm`）容易被限速或超时，建议在 `terraform.tfvars` 中设置 `apisix_docker_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io"`、`apisix_image_tag = "3.21.0-debian"` 与 `apisix_ghcr_registry = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/ghcr.io"`（并将 `litellm_image` 覆写为私有火山 CR 或国内镜像），业务镜像 `image_registry` 指向火山引擎 CR 或 Harbor，并配置 Terraform/OpenTofu Provider 国内镜像。
+- **火山 IAM 子账号最终一致性**：偶尔在首次创建 `volcengine_iam_user.tos_writer[0]` 后立刻回查会报 `root object was present, but now absent`；等待数秒重试或执行 `terraform import 'volcengine_iam_user.tos_writer[0]' <name_prefix>-tos-rw` 后再 `apply` 即可。
+- **RDS 证书模式**：启用 `enable_rds_postgresql = true` 时默认使用 VPC 内加密直连（`rds_ssl_mode = "require"` + `PG_RELAX_SSL=true`）；如需严格校验证书链（`sslmode=verify-full`），挂载火山 RDS CA 根证书后切换 `rds_ssl_mode = "verify-full"`。
+- **可选托管火山引擎 CR（`enable_volcengine_cr = true`）**：自动创建私有 CR 实例（默认 `cr_registry_type = "Micro"` 小微版用于轻量验证/中小团队，生产需要 99.9% SLA 与 P2P 分发可设为 `"Enterprise"`）、绑定当前 VKE 的 `volcengine_cr_vpc_endpoint`（内网拉取免走 NAT 公网）、创建 `cr_namespace_name` 命名空间及 5 个平台核心镜像仓库，并在保持默认 `image_registry` 时自动切换镜像前缀与生成挂载 `volcengine-cr-pull-secret`。首次开通空白 CR 建议按分步模式执行：先 `./deploy.sh --infra-only`（若需在 VPC 外机器 `docker push`，同时打开 `cr_public_endpoint_enabled = true` 并填写 `cr_public_endpoint_acl_cidrs`），按输出把 5 个镜像推入 `cr_image_registry` 后再执行 `./deploy.sh --k8s-only`。当 `delete_protection_enabled = false` 时，销毁 CR 会启用 `delete_immediately = true` 以便立即释放测试实例。
+- **资源销毁**：生产默认开启 `delete_protection_enabled = true`。确认下线时先在 `terraform.tfvars` 改为 `false` 并 `apply`，随后先卸载 CCM 托管的 CLB 并清理工作负载（`helm uninstall apisix -n ingress-apisix`、`kubectl delete ns tugantry`，必要时再清理 `Released` PV / 底层 EBS 盘），最后执行 `./deploy.sh --destroy`。

@@ -1,16 +1,16 @@
-# TuGantry Documentation Index
+# TuGantry 文档导航
 
-**English** | [简体中文](zh-CN/README.md)
+**简体中文** | [English](en/README.md)
 
-This directory contains the architecture overview, deployment guides, local development workflows, and API/plugin documentation for **TuGantry**.
+本目录收录 **TuGantry** 开源版本的系统架构、部署指南、本地开发规范与扩展接口文档。
 
-## Core Guides
+## 核心文档
 
-- [System Architecture](architecture.md) — Control plane, isolated agent runtimes, workspace persistence, LLM routing, and security boundaries
-- [Deployment & Operations](deployment.md) — Environment variables, built-in/OIDC auth, Kubernetes overview, and container builds
-- [Kubernetes Multi-Tenant & Enterprise Stack](kubernetes-deployment.md) — Priority guide: multi-tenant per-user PVC/StatefulSet deployment and step-by-step PostgreSQL, Harbor, OIDC SSO, S3/OSS/MinIO, and APISIX integration
-- [Development & Testing](development.md) — Local hybrid workflows (`make dev*`), automated test suites, and repository invariant checks
-- [Plugins & Custom ToolWorkers](plugins.md) — Declarative JSON plugin manifests (`TUGANTRY_PLUGINS_FILE`) for connecting enterprise CLIs and HTTP workers without core code changes
-- [Automation API Reference](automation-api.md) — Scoped Bearer automation tokens, idempotent endpoints, SSE streaming, and attachment upload contracts
-- [Code Development & Git Workflow](code-development.md) — Task branch isolation, diff inspection, and browser-confirmed PR creation via `scm` / `gitea` CLI
-- [Help Center & Skill Examples](help-tutorials.md) — Structure and maintenance workflow for frontend help content and `skill-examples.mjs`
+- [系统架构说明](architecture.md) — 控制面、隔离 Runtime、工作区持久化、模型网关与安全信任边界
+- [部署与运维指南](deployment.md) — 环境变量、Built-in / OIDC 认证、Kubernetes 概览与镜像构建
+- [Kubernetes 多租户 PVC 与开源组件接入](kubernetes-deployment.md) — **最高优先级**：多租户独立 PVC 跑通与 PostgreSQL、Harbor、OIDC SSO、OSS/MinIO、APISIX 逐步接入指南
+- [开发与测试指南](development.md) — 本地混合开发模式 (`make dev*`)、前后端 / Runtime 自动化测试与工程不变量检查
+- [插件与自定义 Worker 指南](plugins.md) — 使用 `TUGANTRY_PLUGINS_FILE` 零代码接入企业内部 CLI 与隔离 HTTP ToolWorker
+- [Automation API 参考](automation-api.md) — 个人自动化 Token 授权、幂等接口、SSE 事件流与附件上传契约
+- [代码开发与 Git 协作工作流](code-development.md) — 基于 `scm` / `gitea` CLI 的任务分支隔离、差异审查与 PR 确认流
+- [帮助中心与 Skill 样例维护](help-tutorials.md) — 帮助文档结构与 `skill-examples.mjs` 内容编写规范
