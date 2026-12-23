@@ -114,6 +114,26 @@ test("navigation database creates a default project only when seed and PVC are e
   store.close();
 });
 
+test("navigation database uses configured defaultModelId for bootstrap, project, task and recovery", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "tugantry-navigation-custom-model-"));
+  const store = await NavigationStore.open(workspace, {
+    allowedModels: ["deepseek-chat", "deepseek-reasoner"],
+    defaultModelId: "deepseek-chat",
+  });
+  await store.migrate({ version: 1, projects: [], archivedTasks: [] });
+  const projects = store.list();
+  assert.equal(projects.length, 1);
+  assert.equal(projects[0].tasks[0].modelId, "deepseek-chat");
+  const createdProject = store.createProject("自定义模型项目");
+  assert.equal(createdProject.tasks[0].modelId, "deepseek-chat");
+  const createdTask = store.createTask(createdProject.id, "任务 2");
+  assert.equal(createdTask.modelId, "deepseek-chat");
+  store.setAllowedModels(["deepseek-reasoner"], "deepseek-reasoner");
+  const updatedTask = store.createTask(createdProject.id, "任务 3");
+  assert.equal(updatedTask.modelId, "deepseek-reasoner");
+  store.close();
+});
+
 test("new project uses the selected agent engine and model", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "tugantry-navigation-engine-"));
   const store = await NavigationStore.open(workspace);

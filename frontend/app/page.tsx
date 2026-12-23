@@ -562,7 +562,7 @@ class TerminalTaskRunError extends Error {
 }
 
 const LLM_PROVIDER_OPTIONS: Array<{ value: string; label: string; badge?: string; description: string }> = [
-  { value: "deepseek", label: "DeepSeek", badge: "默认推荐 · DeepSeek Flash", description: "直连 DeepSeek API，默认使用 deepseek-flash" },
+  { value: "deepseek", label: "DeepSeek", badge: "默认推荐", description: "直连 DeepSeek 官方 API（deepseek-chat / deepseek-reasoner）" },
   { value: "litellm", label: "LiteLLM Gateway", description: "对接自建或团队统一 LiteLLM 网关" },
   { value: "openai-compatible", label: "OpenAI 兼容接口", description: "OneAPI、Ollama、vLLM 等兼容端点" },
 ];
@@ -928,7 +928,13 @@ export default function Home() {
     creationNavigationRef.current++;
   }, [workspaceView, creatingProject, taskCreationProject?.id, selectedTask?.id, username]);
   const composerInputDisabled = Boolean(historyLoading || voiceState !== "idle");
-  const skillModelId = "deepseek-flash";
+  const selectedTaskSkillModelId = selectedTask?.modelId && (platformModels.length === 0 || platformModels.some((item) => item.id === selectedTask.modelId))
+    ? selectedTask.modelId
+    : "";
+  const skillModelId = selectedTaskSkillModelId
+    || (platformModels.some((item) => item.id === agentModel) ? agentModel : platformModels[0]?.id)
+    || llmSettings?.modelId
+    || "";
   const draftAttachments = selectedTask ? taskDraftAttachments[selectedTask.id] || [] : [];
   const attachmentCapability = selectedTask ? attachmentCapabilities[selectedTask.id] : undefined;
   const composerPolicy = effectiveAttachmentPolicy(attachmentCapability);
@@ -1913,7 +1919,10 @@ export default function Home() {
     let cancelled = false;
     setSkillsLoading(true);
     setSkillsLoadFailed(false);
-    runtimeFetch(`/api/v1/skills?modelId=${encodeURIComponent(skillModelId)}`, { credentials: "include" }).then(async (response) => {
+    runtimeFetch(skillModelId ? `/api/v1/skills?modelId=${encodeURIComponent(skillModelId)}` : "/api/v1/skills", { credentials: "include" }).then(async (initialResponse) => {
+      const response = skillModelId && initialResponse.status === 400
+        ? await runtimeFetch("/api/v1/skills", { credentials: "include" })
+        : initialResponse;
       if (!response.ok) throw new Error("skills unavailable");
       const data = await response.json();
       if (!cancelled) { setSkills(Array.isArray(data.skills) ? data.skills.map((skill: InstalledSkillWire) => normalizeInstalledSkill(skill, brand.name)) : []); setPopularityAvailable(data.popularityAvailable === true); setSkillImportPolicy(data.personalSkillImportPolicy || null); }
@@ -2488,6 +2497,10 @@ export default function Home() {
     setCreatingProject(false); setAccountMenuOpen(false); setProfileView(false); setHelpView(false); setArchiveView(false); setSkillsView(false); setSettingsView(false); setDingTalkView(false); setXiaohongshuView(true); setXiaohongshuLoading(true); setSidebarOpen(false);
     try {
       const response = await authenticatedFetch("/api/v1/settings/xiaohongshu", { credentials: "include" });
+      if (response.status === 503) {
+        if (generation === xiaohongshuGeneration.current) setXiaohongshuAuth({ state: "unavailable" });
+        return;
+      }
       if (!response.ok) throw new Error("authorization unavailable");
       const status = await response.json();
       if (generation === xiaohongshuGeneration.current) setXiaohongshuAuth(status);
@@ -2567,7 +2580,12 @@ export default function Home() {
     setCreatingProject(false); setAccountMenuOpen(false); setProfileView(false); setHelpView(false); setScheduledTasksView(false); setArchiveView(false); setDingTalkView(false); setXiaohongshuView(false); setSettingsView(false); setSkillsView(true); setSkillsLoading(true); setSkillsLoadFailed(false); setNavigationNotice(""); setSidebarOpen(false);
     try {
       const [skillsResponse, dingTalkResponse, weComResponse, xiaohongshuResponse, giteaResponse, integrationsResponse, connectorsResponse] = await Promise.all([
-        runtimeFetch(`/api/v1/skills?modelId=${encodeURIComponent(skillModelId)}`, { credentials: "include" }),
+        (async () => {
+          const initialResponse = await runtimeFetch(skillModelId ? `/api/v1/skills?modelId=${encodeURIComponent(skillModelId)}` : "/api/v1/skills", { credentials: "include" });
+          return skillModelId && initialResponse.status === 400
+            ? runtimeFetch("/api/v1/skills", { credentials: "include" })
+            : initialResponse;
+        })(),
         authenticatedFetch("/api/v1/settings/dingtalk", { credentials: "include" }).catch(() => null),
         authenticatedFetch("/api/v1/settings/wecom", { credentials: "include" }).catch(() => null),
         authenticatedFetch("/api/v1/settings/xiaohongshu", { credentials: "include" }).catch(() => null),
@@ -3231,9 +3249,9 @@ export default function Home() {
 
   function handleLlmProviderChange(nextProvider: string) {
     const prevDefaults: Record<string, { baseUrl: string; modelId: string; models: string }> = {
-      deepseek: { baseUrl: "https://api.deepseek.com/v1", modelId: "deepseek-flash", models: "deepseek-flash" },
+      deepseek: { baseUrl: "https://api.deepseek.com/v1", modelId: "deepseek-chat", models: "deepseek-chat, deepseek-reasoner" },
       litellm: { baseUrl: "", modelId: "deepseek-flash", models: "deepseek-flash" },
-      "openai-compatible": { baseUrl: "", modelId: "deepseek-flash", models: "deepseek-flash" },
+      "openai-compatible": { baseUrl: "", modelId: "deepseek-chat", models: "deepseek-chat" },
     };
     const prevDefault = prevDefaults[llmProviderDraft] || prevDefaults.deepseek;
     const targetDefault = prevDefaults[nextProvider] || prevDefaults.deepseek;
@@ -4480,6 +4498,13 @@ export default function Home() {
         updateTaskDraftAttachments(task.id, current => [...attachments.filter(item => !current.some(existing => existing.id === item.id)).map(item => ({ ...item, localUrl: item.url })), ...current]);
         updateTaskMessages(task.id, previousMessages);
         if (selectedTaskIdRef.current === task.id) { setInput(current => current || prompt); setEditingLatest(replaceLatest); }
+      } else {
+        updateTaskMessages(task.id, (current) => current.filter((message) => !(
+          message.id === assistantMessage.id
+          && !message.text
+          && !(message.process && message.process.length > 0)
+          && !(message.attachments && message.attachments.length > 0)
+        )));
       }
       if ((e as Error).name !== "AbortError" && isTaskRecoveryCurrent(task.id, recoveryVersion) && selectedTaskIdRef.current === task.id) setError((e as Error).message);
     }
@@ -4492,7 +4517,7 @@ export default function Home() {
       }
       if (task.shared) {
         setUpdatedSharedTaskIds((current) => new Set(current).add(task.id));
-      } else {
+      } else if (completed) {
         setCompletedTaskIds((current) => new Set(current).add(task.id));
       }
       if (historyRequired) await refreshTaskRunHistory(task, recoveryVersion);
@@ -5069,7 +5094,7 @@ export default function Home() {
                 </div>}
                 {skill.authorizationKind && <div className="skill-authorization"><span className={`authorization-${skill.authorizationState || "not_authorized"}`}>{skillAuthorizationLabel(skill.authorizationState, skill.authorizationKind, skill.effectiveSource)}</span><button type="button" onClick={() => { if (skill.authorizationKind === "gitea") { void openGiteaAuthorization(); } else if (skill.authorizationKind === "local-computer") openLocalComputerConfiguration(); else if (skill.authorizationKind === "integration" && skill.integrationProvider) { void openIntegrationAuthorization(skill.integrationProvider); } else if (skill.authorizationKind === "dingtalk") openDingTalkAuthorization(); else if (skill.authorizationKind === "wecom") openWeComAuthorization(); else if (skill.authorizationKind === "xiaohongshu") openXiaohongshuAuthorization(); }}>{skill.authorizationKind === "gitea" || skill.authorizationKind === "integration" ? "授权配置" : skill.authorizationKind === "local-computer" ? "配置" : ["authorized", "forbidden"].includes(skill.authorizationState || "") ? "查看授权" : "前往授权"}</button></div>}
 
-                <div className="skill-status"><span className={skill.enabled ? "enabled" : skill.userEnabled ? "installed" : "disabled"}>{skill.enabled ? "当前可用" : skill.userEnabled ? "当前模型不可用" : "已关闭"}</span><small>{skillAvailabilityLabel(skill.availability)}</small></div>
+                <div className="skill-status"><span className={skill.enabled && !["unavailable", "unconfigured", "not_authorized"].includes(skill.authorizationState || "") ? "enabled" : skill.userEnabled ? "installed" : "disabled"}>{!skill.userEnabled ? "已关闭" : !skill.enabled ? "当前模型不可用" : skill.authorizationState === "unavailable" ? "服务未部署" : ["unconfigured", "not_authorized"].includes(skill.authorizationState || "") ? "待配置" : "当前可用"}</span><small>{skillAvailabilityLabel(skill.availability)}</small></div>
               </article>
             ))}</div></section>)}</>
           )}

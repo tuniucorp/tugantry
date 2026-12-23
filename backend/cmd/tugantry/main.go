@@ -106,6 +106,8 @@ func main() {
 		bridge := runtime.NewBridge(cfg.RuntimeBridgeURL, cfg.RuntimeBridgeToken, cfg.RequestTimeout)
 		if cfg.Environment == "local" && cfg.AuthMode == "dev" {
 			bridge.SetRuntimePrincipal(auth.ResourceKey("dev", cfg.DevPrincipal))
+		} else if cfg.AuthMode == "builtin" {
+			bridge.SetRuntimePrincipal(auth.ResourceKey("builtin", cfg.AdminUsername))
 		}
 		if cfg.BrowserWorkerURL != "" {
 			if err = bridge.SetBrowserWorkerEndpoint(cfg.BrowserWorkerURL, cfg.BrowserWorkerToken); err != nil {
