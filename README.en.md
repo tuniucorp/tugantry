@@ -31,9 +31,18 @@ TuGantry keeps its own codebase focused and minimal—concentrating strictly on 
 | **Agent Runtimes & Connector** | **Pi / Codex Runtime** + **FRP `0.71.0`** + **Tauri 2** + **`agent-browser`** + **Chromium** | Keeps heavy dependencies (e.g., `browser/` PDF rendering audited against open-source APT fonts) isolated from user pods, while `connector/` bridges a user's local browser and controlled file exchange over short-lived FRP TLS leases |
 | **Zero-Code Extensions** | **Declarative Plugins (`TUGANTRY_PLUGINS_FILE`)** + **Sidecar Workers (`workers/`)** | Attach enterprise CLIs, APIs, approval gates, and custom branding without modifying TuGantry core Go/Node code |
 
+### 3. Deep Intranet Integration: Connecting Enterprise Data & Internal APIs
+
+A critical requirement for enterprise developers is **integrating internal data sources and intranet environments** cleanly. Using TuGantry's declarative plugin contract (`TUGANTRY_PLUGINS_FILE`), isolated HTTP ToolWorkers (`workers/`), OIDC identity delegation (`delegation`), and multi-turn confirmation gates, teams can build and connect custom internal integrations right inside the Agent without touching core platform code (see [`examples/enterprise-extension/`](examples/enterprise-extension/README.en.md)):
+
+- **Enterprise Data Interfaces**: Connect internal databases, big-data platforms, real-time data streams, as well as observability, monitoring metrics, and alerting systems—enabling agents to query live intranet data and troubleshoot issues directly.
+- **Internal System APIs**: Wrap actions and capabilities from internal systems (internal admin consoles, OA, CRM, ticketing, approvals, etc.) so users can invoke them straight from Agent conversations with proper approval boundaries.
+
+From Tuniu's production experience, exposing internal system capabilities to Agents through standardized APIs and data interfaces removes the friction of switching across legacy UIs—freeing teams from heavy interface dependence and making daily operations significantly faster and more convenient.
+
 ---
 
-## Cost Transparency, Resource Inventory & Public Pay-As-You-Go Estimates
+## Cost Transparency, Resource Inventory & Public Reference Pricing
 
 ### 1. Transparent Two-Part Cost vs. Per-Seat Enterprise Agent SaaS
 
@@ -44,37 +53,37 @@ Turnkey commercial enterprise Agent products typically charge **per seat** under
 
 Because idle per-user Runtime Pods automatically scale down to `0`—retaining only an inexpensive `10 GiB` workspace disk—adding occasional users carries minimal marginal cloud cost, making self-hosting significantly more cost-effective as teams scale.
 
-### 2. Per-Deployment Cloud Resources & Public Pay-As-You-Go Reference Pricing (No Discounts)
+### 2. Per-Deployment Cloud Resources & Public Reference Pricing (Pay-As-You-Go + Monthly)
 
-The estimates below match the default HA configurations created by [deploy/volcengine/vke/](deploy/volcengine/vke/README.en.md) and [deploy/tencentcloud/tke/](deploy/tencentcloud/tke/README.en.md) in Mainland China regions (such as Shanghai/Beijing/Guangzhou) using **public undiscounted pay-as-you-go list prices in CNY** (switching steady production clusters to monthly/reserved plans typically lowers compute cost by 30%–50%):
+The estimates below match the default HA configurations created by [deploy/volcengine/vke/](deploy/volcengine/vke/README.en.md) and [deploy/tencentcloud/tke/](deploy/tencentcloud/tke/README.en.md) in Mainland China regions (such as Shanghai/Beijing/Guangzhou) using **undiscounted public CNY list prices** for both **pay-as-you-go** and **monthly subscription** options (1-year+ commitments typically reduce compute & storage charges by an additional 30%–40%):
 
 #### Option A: Volcengine VKE Standard Deployment
 
-| Resource | Default Template Spec | Public Pay-As-You-Go Unit Reference | Estimated Hourly / Monthly Cost (720h/mo) |
+| Resource | Default Template Spec | Pay-As-You-Go Public Reference | Monthly Reference (1-Mo PrePaid / 720h Equiv.) |
 | :--- | :--- | :--- | :--- |
-| **VKE Control Plane** | `volcengine_vke_cluster` (Managed VKE) | Managed control plane fee free (`¥0/hr`) | `¥0/hr` |
-| **Worker Node Pool** | `2 × ecs.g3i.xlarge` (4 vCPU / 16 GiB each) | ~`¥1.04/hr` per node | ~`¥2.08/hr` (~`¥1,498/mo`) |
-| **Block Storage (EBS)** | `2 × 100 GiB` OS disks + `20 GiB` Postgres disk (`ESSD_PL0`) | ~`¥0.00105–0.0016/GiB/hr` | ~`¥0.23–0.35/hr` (~`¥166–252/mo`)<br>*(+`~¥8–11.5/mo` per active user `10 GiB` PVC)* |
-| **NAT Gateway & EIP** | `Small` NAT Gateway + Pay-by-Traffic EIP | NAT ~`¥0.50/hr`; outbound traffic ~`¥0.80/GB` | ~`¥0.50/hr` (~`¥360/mo`) + actual egress traffic |
-| **CLB Load Balancer** | `small_1` Public CLB (Apache APISIX) | Instance ~`¥0.02/hr` + LCU + egress ~`¥0.80/GB` | ~`¥0.02/hr+` + LCU & egress traffic |
-| **Object Storage (TOS)** | Private TOS Bucket (Standard, VPC internal endpoint) | ~`¥0.10–0.12/GB/mo` (no VPC internal transfer fee) | Usage-based (e.g. `100 GB` ≈ `¥10–12/mo`) |
-| **Optional (Off by Default)** | `enable_volcengine_cr` (`Micro` CR)<br>`enable_rds_postgresql` (Managed RDS PG) | `Micro` CR ~`¥0.08/hr` (~`¥58/mo`);<br>Managed RDS billed by selected spec | `¥0` by default (`+¥0.08/hr` if Micro CR enabled) |
-| **Baseline Total (excl. heavy egress/storage)** | — | — | **~`¥2.8–3.0/hr`**<br>(24×7 monthly ~**`¥2,000–2,200/mo`**; workday ~220h/mo schedule ~**`¥620–660/mo`**) |
+| **VKE Control Plane** | `volcengine_vke_cluster` (Managed VKE) | Managed control plane free (`¥0/hr`) | **`¥0/mo`** (Free) |
+| **Worker Node Pool** | `2 × ecs.g3i.xlarge` (4 vCPU / 16 GiB each) | ~`¥1.04/hr` per node<br>(~`¥2.08/hr` / ~`¥1,498/mo` for 2 nodes) | ~`¥507/mo` per node<br>(~**`¥1,014/mo`** for 2 nodes, 1-mo list ref) |
+| **Block Storage (EBS)** | `2 × 100 GiB` OS disks + `20 GiB` Postgres disk (`ESSD_PL0`) | ~`¥0.00105–0.0016/GiB/hr`<br>(`220 GiB` total ≈ `¥0.23–0.35/hr` / `¥166–252/mo`) | Official list `¥0.50/GiB/mo`<br>(`220 GiB` ≈ **`¥110/mo`**; `¥5/mo` per active user `10 GiB` PVC) |
+| **NAT Gateway & EIP** | `Small` NAT Gateway + Pay-by-Traffic EIP | NAT ~`¥0.50/hr` (`¥360/mo`) + egress ~`¥0.80/GB` | Supports PrePaid monthly (720h baseline **`¥360/mo`**; verify PrePaid rate in console) + egress |
+| **CLB Load Balancer** | `small_1` Public CLB (Apache APISIX) | Spec ~`¥0.02/hr` + LCU + egress ~`¥0.80/GB` | ~**`¥14.4/mo+`** + LCU & egress / bandwidth |
+| **Object Storage (TOS)** | Private TOS Bucket (Standard, VPC internal endpoint) | ~`¥0.10–0.12/GB/mo` (no VPC internal transfer fee) | Usage-based (e.g. `100 GB` ≈ **`¥10–12/mo`**) |
+| **Optional (Off by Default)** | `enable_volcengine_cr` (`Micro` CR)<br>`enable_rds_postgresql` (Managed RDS PG) | `Micro` CR `¥0.08/hr` (`~¥58/mo`); RDS billed by spec | `¥0` by default (`~¥58/mo` if Micro CR enabled) |
+| **Baseline Total (excl. heavy egress/RDS)** | — | **~`¥2.8–3.0/hr`**<br>(24×7 monthly ~**`¥2,000–2,200/mo`**; workday ~220h/mo schedule ~**`¥620–660/mo`**) | 1-mo compute/disk + network baseline ~**`¥1,500–1,520/mo`**<br>(~**`¥950–1,250/mo`** typical with 1-year PrePaid terms) |
 
 #### Option B: Tencent Cloud TKE Standard Deployment
 
-| Resource | Default Template Spec | Public Pay-As-You-Go Unit Reference | Estimated Hourly / Monthly Cost (720h/mo) |
+| Resource | Default Template Spec | Pay-As-You-Go Public Reference | Monthly Reference (1-Mo PrePaid / 720h Equiv.) |
 | :--- | :--- | :--- | :--- |
-| **TKE Control Plane** | Managed TKE `L5` cluster | ~`¥0.13/hr` | ~`¥0.13/hr` (~`¥94/mo`) |
-| **Worker Node Pool** | `2 × SA5.LARGE16` (4 vCPU / 16 GiB each) | ~`¥0.85–0.89/hr` per node | ~`¥1.70–1.78/hr` (~`¥1,224–1,282/mo`) |
-| **Block Storage (CBS)** | `2 × 100 GiB` OS disks + `20 GiB` Postgres disk (`CLOUD_SSD`) | ~`¥0.0003–0.0004/GiB/hr` | ~`¥0.07–0.09/hr` (~`¥50–65/mo`)<br>*(+`~¥2.2–3/mo` per active user `10 GiB` PVC)* |
-| **NAT Gateway & EIP** | Standard V2 NAT Gateway + Pay-by-Traffic EIP | Instance ~`¥0.23/hr` + ~`¥0.23/CU·hr` + egress ~`¥0.80/GB` | ~`¥0.46–0.69/hr` (1–2 CU) + actual egress traffic |
-| **CLB Load Balancer** | Pay-As-You-Go Public CLB (Apache APISIX) | Instance ~`¥0.02–0.20/hr` + ~`¥0.04/LCU·hr` + egress ~`¥0.80/GB` | ~`¥0.06–0.24/hr+` + actual egress traffic |
-| **Object Storage (COS)** | Private COS Bucket (Standard, VPC internal endpoint) | ~`¥0.10–0.12/GB/mo` (no VPC internal transfer fee) | Usage-based (e.g. `100 GB` ≈ `¥10–12/mo`) |
-| **Optional (Off by Default)** | `enable_managed_cr` (TCR Enterprise Basic)<br>`enable_managed_postgres` (TencentDB PG) | TCR Basic Intl ref `$0.14/hr` (verify regional CN console rate); Managed PG tiered hourly | `¥0` by default (can pull public GHCR images directly without TCR) |
-| **Baseline Total (excl. heavy egress/storage)** | — | — | **~`¥2.4–2.8/hr`**<br>(24×7 monthly ~**`¥1,750–2,050/mo`**; workday ~220h/mo schedule ~**`¥530–620/mo`**) |
+| **TKE Control Plane** | Managed TKE `L5` cluster | ~`¥0.13–0.15/hr` | **Pay-as-you-go only** (no monthly plan; 720h ≈ **`¥94–108/mo`**) |
+| **Worker Node Pool** | `2 × SA5.LARGE16` (4 vCPU / 16 GiB each) | ~`¥0.85–0.89/hr` per node<br>(~`¥1.70–1.78/hr` / ~`¥1,224–1,282/mo` for 2 nodes) | ~`¥436.8–458.4/mo` per node list<br>(~**`¥874–917/mo`** for 2 nodes 1-mo; ~`¥560–590/mo` equiv. on 1-yr term) |
+| **Block Storage (CBS)** | `2 × 100 GiB` OS disks + `20 GiB` Postgres disk (`CLOUD_SSD`) | SH/GZ/BJ `¥0.0025/GiB/hr` (Nanjing `¥0.0014/GiB/hr`)<br>(`220 GiB` ≈ `¥0.31–0.55/hr` / `¥222–396/mo`) | Official list **`¥1.00/GiB/mo`**<br>(`220 GiB` = **`¥220/mo`**; `¥10/mo` per `10 GiB` PVC; `CLOUD_BSSD` is `¥0.50/GiB/mo`) |
+| **NAT Gateway & EIP** | Standard V2 NAT Gateway + Pay-by-Traffic EIP | Instance `¥0.23/hr` (`¥0.195/hr` promo) + ~`¥0.195–0.23/CU·hr` + egress `¥0.80/GB` | **Pay-as-you-go only** (no monthly plan; 1–2 CU 720h ≈ **`¥281–497/mo`** + egress) |
+| **CLB Load Balancer** | Public CLB (Performance Capacity) | Instance `¥0.20/hr` + ~`¥0.04/LCU·hr` + egress `¥0.80/GB` | Instance **`¥144/mo`** + LCU & bandwidth/egress |
+| **Object Storage (COS)** | Private COS Bucket (Standard, VPC internal endpoint) | ~`¥0.10–0.12/GB/mo` (no VPC internal transfer fee) | Usage-based (e.g. `100 GB` ≈ **`¥10–12/mo`**) |
+| **Optional (Off by Default)** | `enable_managed_cr` (TCR Enterprise Basic)<br>`enable_managed_postgres` (TencentDB PG) | TCR Basic Intl ref `$0.14/hr` (check CN console); Managed PG billed hourly | `¥0` by default (can pull public GHCR images directly without TCR) |
+| **Baseline Total (excl. heavy egress/RDS)** | — | **~`¥2.8–3.4/hr`**<br>(24×7 monthly ~**`¥2,000–2,470/mo`**; workday ~220h/mo schedule ~**`¥610–750/mo`**) | 1-mo CVM/CBS/CLB + hourly TKE/NAT ~**`¥1,620–1,740/mo`**<br>(~**`¥1,200–1,350/mo`** with 1-yr CVM + `CLOUD_BSSD`) |
 
-> Note: Figures above are undiscounted public pay-as-you-go estimates; exact charges vary by region, tiered runtime duration, and outbound traffic. Verify real-time quotes in the Volcengine or Tencent Cloud pricing calculators before provisioning. Single-node test deployments can reduce compute cost further.
+> Note: Figures above are undiscounted public estimates; exact charges vary by region, tiered duration, CU/LCU utilization, and outbound traffic. Verify real-time quotes in the Volcengine or Tencent Cloud pricing calculators before provisioning. Single-node test deployments can reduce compute cost further.
 
 ### 3. LLM Token Reference Pricing (Using DeepSeek Official API as Example)
 
@@ -83,7 +92,6 @@ With bundled LiteLLM Proxy context-cache telemetry, token costs remain completel
 | Model | Input (Cache Hit) | Input (Cache Miss) | Output | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **`deepseek-flash`** | Peak `¥0.04` / Off-peak `¥0.02` | Peak `¥2.00` / Off-peak `¥1.00` | Peak `¥8.00` / Off-peak `¥4.00` | Recommended high-frequency general agent model |
-| **`deepseek-v4-pro`** | Peak `¥0.30` / Off-peak `¥0.15` | Peak `¥9.00` / Off-peak `¥4.50` | Peak `¥27.00` / Off-peak `¥13.50` | Complex reasoning, multi-file refactoring & orchestration |
 
 ---
 
