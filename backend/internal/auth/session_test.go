@@ -205,3 +205,29 @@ func TestSessionTouchIntervalBoundsWritesWhilePreservingShortIdleTimeouts(t *tes
 		t.Fatalf("0 idle touch interval=%s, want 0", got)
 	}
 }
+
+func TestDeleteForResourceRevokesOnlyTargetSessions(t *testing.T) {
+	store := NewStore(time.Hour, 8*time.Hour)
+	aliceOne := store.Create(Principal{Subject: "builtin:alice", ResourceKey: "rk-alice"})
+	aliceTwo := store.Create(Principal{Subject: "builtin:alice", ResourceKey: "rk-alice"})
+	bobOne := store.Create(Principal{Subject: "builtin:bob", ResourceKey: "rk-bob"})
+
+	store.DeleteForResourceExcept("rk-alice", aliceOne)
+	if _, ok := store.Peek(aliceOne); !ok {
+		t.Fatal("kept session was unexpectedly revoked")
+	}
+	if _, ok := store.Peek(aliceTwo); ok {
+		t.Fatal("other session for same resource remained active")
+	}
+	if _, ok := store.Peek(bobOne); !ok {
+		t.Fatal("unrelated user session was revoked")
+	}
+
+	store.DeleteForResource("rk-alice")
+	if _, ok := store.Peek(aliceOne); ok {
+		t.Fatal("resource session remained active after DeleteForResource")
+	}
+	if _, ok := store.Peek(bobOne); !ok {
+		t.Fatal("unrelated user session was revoked after DeleteForResource")
+	}
+}

@@ -110,6 +110,23 @@ func (s *Store) Peek(id string) (Session, bool) {
 }
 func (s *Store) Delete(id string) { s.mu.Lock(); defer s.mu.Unlock(); delete(s.sessions, id) }
 
+func (s *Store) DeleteForResource(resourceKey string) {
+	s.DeleteForResourceExcept(resourceKey, "")
+}
+
+func (s *Store) DeleteForResourceExcept(resourceKey, keepSessionID string) {
+	if resourceKey == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, session := range s.sessions {
+		if session.Principal.ResourceKey == resourceKey && id != keepSessionID {
+			delete(s.sessions, id)
+		}
+	}
+}
+
 func (s *Store) DeleteWithSourceToken(id string) (*oauth2.Token, bool) {
 	s.mu.Lock()
 	session, ok := s.sessions[id]

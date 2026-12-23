@@ -3563,14 +3563,18 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(r.Context(), "read employee Qichacha usage failed", "resource_key", p.ResourceKey)
 		qichachaUsage = workspace.QichachaUsage{}
 	}
+	_, storeOK := s.agent.(litellm.CredentialStore)
+	_, prepareOK := s.agent.(runtime.LiteLLMKeyRotationPreparer)
+	litellmKeyRotationAvailable := s.liteLLMClient() != nil && storeOK && prepareOK
 	writeJSON(w, http.StatusOK, map[string]any{
-		"displayName": p.DisplayName,
-		"username":    p.Username,
-		"email":       p.Email,
-		"storage":     usage,
-		"litellm":     modelUsage,
-		"minimax":     miniMaxUsage,
-		"qichacha":    qichachaUsage,
+		"displayName":                 p.DisplayName,
+		"username":                    p.Username,
+		"email":                       p.Email,
+		"storage":                     usage,
+		"litellm":                     modelUsage,
+		"litellmKeyRotationAvailable": litellmKeyRotationAvailable,
+		"minimax":                     miniMaxUsage,
+		"qichacha":                    qichachaUsage,
 	})
 }
 

@@ -184,6 +184,7 @@ const terminalResponse = (type = "done", data = {}) => new Response(`event: ${ty
 function pageHarness(respond = () => undefined, overrides = {}) {
   const state = {
     error: "", name: "测试用户", running: new Set(), stopping: new Set(), attached: new Set(),
+    queues: {},
     messages: { [testTask.id]: [...partialMessages] }, pages: {}, requests: [], finishedGoals: [], clearedGoals: [],
     updateCalls: 0,
   };
@@ -200,6 +201,7 @@ function pageHarness(respond = () => undefined, overrides = {}) {
     conversationAutoFollowRef: { current: false }, inputHistoryIndexRef: { current: 0 }, inputHistoryDraftRef: { current: "" },
     username: "employee", setError: set("error"), setName: set("name"),
     setRunningTaskIds: set("running"), setStoppingTaskIds: set("stopping"), setAttachedQueueRunIds: set("attached"),
+    setTaskPromptQueues: set("queues"),
     setCompletedTaskIds: () => {}, setUpdatedSharedTaskIds: () => {},
     setInput: () => {}, setEditingLatest: () => {}, setGoalMode: () => {}, updateTaskDraftAttachments: () => {},
     requestAnimationFrame: () => {}, scrollConversationToBottom: () => {}, finishProcess: (messages) => messages,
@@ -268,10 +270,12 @@ test("history failure does not replace another operation's error", async () => {
 test("queued-run attachment uses the same quiet recovery and failure semantics", async () => {
   for (const status of [200, 503]) {
     const { state, api } = pageHarness(path => path.includes("/history") ? jsonResponse(status, savedHistory) : undefined);
+    state.queues[testTask.id] = [{ id: "queued-1", source: "manual", status: "running", text: "等待执行" }];
     await api.attachQueuedTaskRun(testTask, { id: "queued-1", text: "等待执行" }, []);
     assert.equal(state.error, status === 200 ? "" : "任务记录暂未更新，请重新打开任务查看。");
     assert.equal(historyRequests(state).length, 1);
     assert.equal(state.attached.size, 0);
+    assert.deepEqual(state.queues[testTask.id], []);
     assert.equal(state.requests.filter(({ method }) => method === "POST").length, 0);
   }
 });

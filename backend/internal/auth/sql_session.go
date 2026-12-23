@@ -36,6 +36,14 @@ type SourceTokenSessionManager interface {
 	DeleteWithSourceToken(string) (*oauth2.Token, bool)
 }
 
+// ResourceSessionRevoker revokes active browser sessions belonging to a single
+// user resource key when account access changes (disable, delete, role change,
+// or password change).
+type ResourceSessionRevoker interface {
+	DeleteForResource(resourceKey string)
+	DeleteForResourceExcept(resourceKey, keepSessionID string)
+}
+
 type SQLStore struct {
 	db             *sql.DB
 	aead           cipher.AEAD
@@ -278,6 +286,23 @@ func (s *SQLStore) Delete(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM browser_sessions WHERE id=$1`, id)
+}
+
+func (s *SQLStore) DeleteForResource(resourceKey string) {
+	s.DeleteForResourceExcept(resourceKey, "")
+}
+
+func (s *SQLStore) DeleteForResourceExcept(resourceKey, keepSessionID string) {
+	if resourceKey == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if keepSessionID == "" {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM browser_sessions WHERE resource_key=$1`, resourceKey)
+		return
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM browser_sessions WHERE resource_key=$1 AND id<>$2`, resourceKey, keepSessionID)
 }
 
 func (s *SQLStore) DeleteWithSourceToken(id string) (*oauth2.Token, bool) {
