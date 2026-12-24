@@ -108,6 +108,9 @@ func main() {
 			bridge.SetRuntimePrincipal(auth.ResourceKey("dev", cfg.DevPrincipal))
 		} else if cfg.AuthMode == "builtin" {
 			bridge.SetRuntimePrincipal(auth.ResourceKey("builtin", cfg.AdminUsername))
+			bridge.SetAllowMultiPrincipal(true)
+		} else if cfg.AuthMode == "oidc" {
+			bridge.SetAllowMultiPrincipal(true)
 		}
 		if cfg.BrowserWorkerURL != "" {
 			if err = bridge.SetBrowserWorkerEndpoint(cfg.BrowserWorkerURL, cfg.BrowserWorkerToken); err != nil {

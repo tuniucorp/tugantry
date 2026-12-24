@@ -1804,10 +1804,10 @@ const server = createServer(async (req, res) => {
 		if (!loopbackRequest(req)) return json(res, 403, { error: "forbidden" });
 		const toolKey = pathname.slice("/internal/v1/tool-proxy/".length);
 		let workerContext = null;
-		if (toolKey.startsWith("plugin/")) {
-			const cwd = String(req.headers["x-tugantry-cwd"] || "");
-			if (cwd) {
-				const worker = await ownerWorkerForCWD(cwd).catch(() => null);
+		const cwd = String(req.headers["x-tugantry-cwd"] || "");
+		if (cwd && (toolKey.startsWith("plugin/") || resourceKey === "*")) {
+			const worker = await ownerWorkerForCWD(cwd).catch(() => null);
+			if (toolKey.startsWith("plugin/")) {
 				if (!worker) {
 					return json(res, 403, { error: "plugin_worker_context_required" });
 				}
@@ -1815,6 +1815,8 @@ const server = createServer(async (req, res) => {
 				if (worker.disabledSkills?.includes(pluginID)) {
 					return json(res, 403, { error: "plugin_disabled" });
 				}
+			}
+			if (worker) {
 				workerContext = {
 					principal: worker.principal,
 					taskId: worker.legacyTaskID || worker.active?.taskId || "",

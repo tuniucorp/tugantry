@@ -278,6 +278,46 @@ func TestDingTalkWorkerRequiresMatchingIdentityAndToken(t *testing.T) {
 	}
 }
 
+func TestChannelWorkersRequireStrongSessionSecretOutsideTests(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+	}{
+		{
+			name: "dingtalk",
+			env: map[string]string{
+				"DINGTALK_BOT_CLIENT_ID": "ding-client",
+				"DINGTALK_WORKER_TOKEN":  strings.Repeat("d", 32),
+			},
+		},
+		{
+			name: "wecom",
+			env: map[string]string{
+				"WECOM_WORKER_URL":   "http://tugantry-wecom-worker:8805",
+				"WECOM_WORKER_TOKEN": strings.Repeat("w", 32),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			os.Clearenv()
+			t.Setenv("APP_ENV", "local")
+			t.Setenv("AUTH_MODE", "builtin")
+			t.Setenv("RUNTIME_MODE", "echo")
+			t.Setenv("DATABASE_PATH", "/tmp/tugantry-channel-test.db")
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "SESSION_SECRET") {
+				t.Fatalf("expected SESSION_SECRET requirement for %s, got %v", tc.name, err)
+			}
+			t.Setenv("SESSION_SECRET", strings.Repeat("s", 32))
+			if _, err := Load(); err != nil {
+				t.Fatalf("expected valid %s config with strong SESSION_SECRET, got %v", tc.name, err)
+			}
+		})
+	}
+}
+
 func TestAPISIXEgressKeyAndTencentWebSearchGatewayConfig(t *testing.T) {
 	os.Clearenv()
 	t.Setenv("APP_ENV", "test")
@@ -765,11 +805,19 @@ func TestDeployedEnvironmentRejectsTemplatePlaceholderSecrets(t *testing.T) {
 		{name: "admin password placeholder", key: "ADMIN_PASSWORD", value: "replace-with-strong-admin-password", want: "ADMIN_PASSWORD"},
 		{name: "postgres password placeholder", key: "DATABASE_URL", value: "postgresql://tugantry:replace-postgres-password@postgres.example.test:5432/tugantry?sslmode=verify-full&sslrootcert=system", want: "DATABASE_URL"},
 		{name: "llm key placeholder", key: "DEEPSEEK_API_KEY", value: "replace-with-your-llm-api-key", want: "DEEPSEEK_API_KEY"},
+		{name: "dingtalk worker token placeholder", key: "DINGTALK_WORKER_TOKEN", value: "replace-with-at-least-32-chars-random-dingtalk-worker-token", want: "DINGTALK_WORKER_TOKEN"},
+		{name: "wecom worker token placeholder", key: "WECOM_WORKER_TOKEN", value: "replace-with-at-least-32-chars-random-wecom-worker-token", want: "WECOM_WORKER_TOKEN"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			baseEnv(t)
+			if tc.key == "DINGTALK_WORKER_TOKEN" {
+				t.Setenv("DINGTALK_BOT_CLIENT_ID", "ding-real-app-id")
+			}
+			if tc.key == "WECOM_WORKER_TOKEN" {
+				t.Setenv("WECOM_WORKER_URL", "http://tugantry-wecom-worker:8805")
+			}
 			t.Setenv(tc.key, tc.value)
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %s placeholder to be rejected, got %v", tc.key, err)

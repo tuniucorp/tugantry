@@ -962,3 +962,28 @@ func TestBridgePluginSyncAndTokens(t *testing.T) {
 		t.Fatalf("expected cached plugin sync for same principal, got %d calls", syncCalls)
 	}
 }
+
+func TestBridgeAllowMultiPrincipalAuthenticatesNonPrimaryUsers(t *testing.T) {
+	token := strings.Repeat("b", 32)
+	bridge := NewBridge("http://127.0.0.1:8787", token, time.Second)
+	bridge.SetRuntimePrincipal("primary-user-1234")
+
+	// Default stays fail-closed for non-primary principals.
+	if bridge.AuthenticateWeComRuntime(context.Background(), "second-user-5678", token) {
+		t.Fatal("expected single-principal bridge to reject non-primary principal")
+	}
+
+	bridge.SetAllowMultiPrincipal(true)
+	if !bridge.AuthenticateWeComRuntime(context.Background(), "second-user-5678", token) {
+		t.Fatal("expected multi-principal bridge to authenticate valid non-primary principal")
+	}
+	if bridge.AuthenticateWeComRuntime(context.Background(), "", token) {
+		t.Fatal("expected multi-principal bridge to reject empty principal")
+	}
+	if bridge.AuthenticateWeComRuntime(context.Background(), "bad principal!", token) {
+		t.Fatal("expected multi-principal bridge to reject malformed principal")
+	}
+	if bridge.AuthenticateWeComRuntime(context.Background(), "second-user-5678", strings.Repeat("x", 32)) {
+		t.Fatal("expected multi-principal bridge to reject wrong token")
+	}
+}

@@ -206,3 +206,54 @@ test("postBridgeBroker posts JSON, maps HTTP errors, and reports unavailable bro
     /down/,
   );
 });
+
+test("tool-proxy relay overrides principal from workerContext for multi-principal wecom calls", async (t) => {
+  let seenHeaders = null;
+  const backend = createServer((req, res) => {
+    seenHeaders = req.headers;
+    req.resume();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ exitCode: 0, stdout: "ok\n", stderr: "" }));
+  });
+  await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => backend.close(resolve)));
+
+  const wecomToken = "w".repeat(40);
+  const targets = captureToolProxyTargets({
+    TUGANTRY_WECOM_URL: `http://127.0.0.1:${backend.address().port}/internal/v1/wecom/execute`,
+    TUGANTRY_WECOM_PRINCIPAL: "primary-user",
+    TUGANTRY_WECOM_TOKEN: wecomToken,
+  });
+
+  const bridge = createServer((req, res) => {
+    const pathname = new URL(req.url, "http://127.0.0.1").pathname;
+    if (pathname === "/internal/v1/tool-proxy/wecom") {
+      const cwd = String(req.headers["x-tugantry-cwd"] || "");
+      const workerContext = cwd.includes("tenant-bob") ? { principal: "tenant-bob-principal" } : null;
+      return forwardToolProxyRequest(targets, "wecom", req, res, workerContext);
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => bridge.close(resolve)));
+
+  const relayTarget = resolveToolProxyTarget({
+    url: `http://127.0.0.1:${backend.address().port}/internal/v1/wecom/execute`,
+    principal: "primary-user",
+    token: "",
+    tool: "wecom",
+    minTokenLength: 32,
+    env: { BRIDGE_PORT: String(bridge.address().port) },
+  });
+  assert.equal(relayTarget.direct, false);
+  assert.ok(relayTarget.headers["x-tugantry-cwd"]);
+
+  const res = await fetch(relayTarget.endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tugantry-cwd": "/workspace/.tugantry/local-users/tenant-bob/workspace" },
+    body: JSON.stringify({ argv: ["identity", "whoami"] }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(seenHeaders.authorization, `Bearer ${wecomToken}`);
+  assert.equal(seenHeaders["x-tugantry-principal"], "tenant-bob-principal");
+});

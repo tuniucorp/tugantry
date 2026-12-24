@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-dingtalk-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tugantry-dingtalk-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-dingtalk-worker
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dingtalk-worker
+          image: ghcr.io/tugantry/tugantry-backend:latest
+          command: ["/dingtalk-worker"]
+          ports:
+            - containerPort: 8806
+              name: health
+          env:
+            - name: LISTEN_ADDR
+              value: ":8806"
+            - name: BACKEND_URL
+              value: http://tugantry-backend:8080
+            - name: DINGTALK_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: worker-token
+            - name: DINGTALK_BOT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: client-id
+            - name: DINGTALK_BOT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: client-secret
+            - name: DINGTALK_BOT_CARD_TEMPLATE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: card-template-id
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 300m
+              memory: 128Mi

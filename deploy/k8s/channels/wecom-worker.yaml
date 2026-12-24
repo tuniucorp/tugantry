@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-wecom-worker
+  namespace: tugantry
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tugantry-wecom-worker
+  template:
+    metadata:
+      labels:
+        app: tugantry-wecom-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/tugantry/tugantry-wecom-worker:latest
+          ports:
+            - containerPort: 8805
+              name: http
+          env:
+            - name: PORT
+              value: "8805"
+            - name: WECOM_STREAM_TRANSPORT
+              value: direct
+            - name: WECOM_BACKEND_URL
+              value: http://tugantry-backend:8080
+            - name: WECOM_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-wecom-secrets
+                  key: worker-token
+            - name: WECOM_BOT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-wecom-secrets
+                  key: bot-id
+            - name: WECOM_BOT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-wecom-secrets
+                  key: bot-secret
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tugantry-wecom-worker
+  namespace: tugantry
+spec:
+  selector:
+    app: tugantry-wecom-worker
+  ports:
+    - port: 8805
+      targetPort: http
+      name: http
