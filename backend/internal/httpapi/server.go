@@ -638,6 +638,40 @@ func (s *Server) ProcessDingTalkMessage(ctx context.Context, message dingtalkbot
 	return s.ProcessDingTalkMessageStream(ctx, message, nil)
 }
 
+func (s *Server) resolveDingTalkGroupActor(ctx context.Context, ownerResourceKey string, message dingtalkbot.Message) (workspace.DirectoryUser, string, error) {
+	if s.dingTalkIdentityCodec != nil && message.SenderCorpID != "" {
+		lookup := s.dingTalkIdentityCodec.Lookup(message.SenderCorpID, message.SenderStaffID)
+		if paired, err := s.workspace.DingTalkOwnerByLookup(ctx, lookup); err == nil {
+			return paired, "", nil
+		}
+	}
+	directory, ok := s.agent.(runtime.DingTalkStaffDirectory)
+	if !ok {
+		return workspace.DirectoryUser{}, "暂时无法验证你的钉钉身份，请稍后再试。", errors.New("dingtalk staff directory unavailable")
+	}
+	email, err := directory.DingTalkStaffEmail(ctx, ownerResourceKey, message.SenderStaffID)
+	if err != nil {
+		return workspace.DirectoryUser{}, "无法通过钉钉通讯录读取你的邮箱，请联系任务所有者检查通讯录权限。", err
+	}
+	email = strings.TrimSpace(email)
+	at := strings.IndexByte(email, '@')
+	if at <= 0 || at != strings.LastIndexByte(email, '@') || at == len(email)-1 {
+		return workspace.DirectoryUser{}, "你的钉钉通讯录邮箱格式无效，请联系管理员。", dingtalkbot.ErrUnauthorized
+	}
+	if actor, emailErr := s.workspace.DirectoryUserByEmail(ctx, email); emailErr == nil {
+		return actor, "", nil
+	}
+	username := email[:at]
+	if !domainUsernamePattern.MatchString(username) {
+		return workspace.DirectoryUser{}, "你的钉钉身份尚未绑定到 TuGantry 账号，请先完成钉钉单聊绑定或联系管理员核对邮箱。", dingtalkbot.ErrUnauthorized
+	}
+	actor, err := s.workspace.DirectoryUserByUsername(ctx, username)
+	if err != nil || actor.Email == "" || !strings.EqualFold(strings.TrimSpace(actor.Email), email) {
+		return workspace.DirectoryUser{}, "你的钉钉身份尚未绑定到 TuGantry 账号，请先完成钉钉单聊绑定或联系任务所有者。", dingtalkbot.ErrUnauthorized
+	}
+	return actor, "", nil
+}
+
 func (s *Server) ProcessDingTalkMessageStream(ctx context.Context, message dingtalkbot.Message, progress func(dingtalkbot.Progress) error) (string, error) {
 	claimed, err := s.workspace.ClaimDingTalkMessage(ctx, message.ID)
 	if err != nil || !claimed {
@@ -650,26 +684,9 @@ func (s *Server) ProcessDingTalkMessageStream(ctx context.Context, message dingt
 	if err != nil {
 		return "该群尚未绑定共享任务。", dingtalkbot.ErrUnauthorized
 	}
-	directory, ok := s.agent.(runtime.DingTalkStaffDirectory)
-	if !ok {
-		return "暂时无法验证你的钉钉身份，请稍后再试。", errors.New("dingtalk staff directory unavailable")
-	}
-	email, err := directory.DingTalkStaffEmail(ctx, taskRoute.OwnerResourceKey, message.SenderStaffID)
+	actor, errReply, err := s.resolveDingTalkGroupActor(ctx, taskRoute.OwnerResourceKey, message)
 	if err != nil {
-		return "无法通过钉钉通讯录读取你的邮箱，请联系任务所有者检查通讯录权限。", err
-	}
-	email = strings.TrimSpace(email)
-	at := strings.IndexByte(email, '@')
-	if at <= 0 || at != strings.LastIndexByte(email, '@') || at == len(email)-1 {
-		return "你的钉钉通讯录邮箱格式无效，请联系管理员。", dingtalkbot.ErrUnauthorized
-	}
-	username := email[:at]
-	if !domainUsernamePattern.MatchString(username) {
-		return "无法从你的钉钉通讯录邮箱识别域账号。", dingtalkbot.ErrUnauthorized
-	}
-	actor, err := s.workspace.DirectoryUserByUsername(ctx, username)
-	if err != nil || actor.Email == "" || !strings.EqualFold(strings.TrimSpace(actor.Email), email) {
-		return "你的钉钉身份尚未绑定到 TuGantry 域账号，请联系任务所有者。", dingtalkbot.ErrUnauthorized
+		return errReply, err
 	}
 	project, err := s.resolveProject(ctx, taskRoute.OwnerResourceKey, taskRoute.ProjectID)
 	if err != nil {
@@ -4212,7 +4229,9 @@ func (s *Server) evaluateGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	store, storeOK := s.agent.(litellm.CredentialStore)
 	goalEval := s.goalEvaluatorClient()
-	if goalEval == nil || !storeOK {
+	directEval, hasDirectCheck := goalEval.(interface{ IsDirect() bool })
+	directMode := hasDirectCheck && directEval.IsDirect()
+	if goalEval == nil || (!storeOK && !directMode) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "goal_evaluation_unavailable"})
 		return
 	}

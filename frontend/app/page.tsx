@@ -11,6 +11,7 @@ import { applyProcessEvent, updateLastAssistant, startThinking, appendThinking, 
 import React, { ClipboardEvent as ReactClipboardEvent, DragEvent as ReactDragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent, memo, type ReactElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { mathRemarkPlugins, mathRehypePlugins, normalizeMathDelimiters } from "./math-markdown.mjs";
+import { copyTextToClipboard } from "./clipboard.mjs";
 import { UnassignedTaskActions } from "./unassigned-task-actions";
 import { TaskCreation, type TaskDraft } from "./task-creation";
 import { generatedDocumentLink, safeGeneratedChartSource, safeGeneratedImageSource, withoutRenderedArtifactMarkdown } from "./generated-artifact.mjs";
@@ -411,6 +412,7 @@ const ConversationMessageItem = memo(function ConversationMessageItem({
   hasNextSameHistoryTurn,
   canEdit,
   isCopied,
+  isCopyFailed,
   running,
   historyLoading,
   historyDetailBusy,
@@ -436,6 +438,7 @@ const ConversationMessageItem = memo(function ConversationMessageItem({
   hasNextSameHistoryTurn: boolean;
   canEdit: boolean;
   isCopied: boolean;
+  isCopyFailed: boolean;
   running: boolean;
   historyLoading: boolean;
   historyDetailBusy: boolean;
@@ -484,7 +487,7 @@ const ConversationMessageItem = memo(function ConversationMessageItem({
           {m.kind === "chat" && <span>成员聊天</span>}
           {m.guidance && <span>{m.guidancePending ? "引导中" : "引导"}</span>}
           <time>{messageTime(m.createdAt)}</time>
-          <button type="button" onClick={(event) => { onCopyMessage(event, m, i); }} aria-label={`复制${m.role === "user" ? "输入" : "输出"}内容`}>{isCopied ? "已复制" : "复制"}</button>
+          <button type="button" onClick={(event) => { onCopyMessage(event, m, i); }} aria-label={`复制${m.role === "user" ? "输入" : "输出"}内容`}>{isCopied ? "已复制" : isCopyFailed ? "复制失败" : "复制"}</button>
           {canEdit && <button type="button" onClick={() => { onEditMessage(m); }}>编辑</button>}
         </div>
       </div>
@@ -828,6 +831,7 @@ export default function Home() {
   const [taskMutationId, setTaskMutationId] = useState<string | null>(null);
   const [nameEdit, setNameEdit] = useState<NameEdit | null>(null);
   const [copiedMessage, setCopiedMessage] = useState<number | null>(null);
+  const [copyFailedMessage, setCopyFailedMessage] = useState<number | null>(null);
   const [imagePreview, setImagePreview] = useState<{ src: string; name: string } | null>(null);
   const [newProjectName, setNewProjectName] = useState("");
   // A refresh must never render the selected task as empty before its first
@@ -3227,10 +3231,16 @@ export default function Home() {
       if (timeline) text = Array.from(timeline.querySelectorAll<HTMLElement>(".process-step")).filter((step) => step.classList.contains("answer") || (step instanceof HTMLDetailsElement && step.open)).map((step) => step.innerText.trim()).filter(Boolean).join("\n\n");
       else text = article.querySelector<HTMLElement>(".markdown")?.innerText || message.text;
     }
-    try {
-      await navigator.clipboard.writeText(text.trim()); setCopiedMessage(index);
+    const ok = await copyTextToClipboard(text.trim());
+    if (ok) {
+      setCopyFailedMessage((current) => current === index ? null : current);
+      setCopiedMessage(index);
       window.setTimeout(() => setCopiedMessage((current) => current === index ? null : current), 1400);
-    } catch { setError("复制失败，请检查浏览器剪贴板权限。"); }
+    } else {
+      setCopiedMessage((current) => current === index ? null : current);
+      setCopyFailedMessage(index);
+      window.setTimeout(() => setCopyFailedMessage((current) => current === index ? null : current), 2200);
+    }
   }
 
   function applyLlmSettingsResponse(next: SystemLLMSettings | null) {
@@ -5195,6 +5205,7 @@ export default function Home() {
               hasNextSameHistoryTurn={messages[i + 1]?.historyTurnId === m.historyTurnId}
               canEdit={m.role === "user" && !m.guidance && !m.historyDetail?.detailCursor && !m.historyContent?.inputCursor && m.kind !== "chat" && m.engine === selectedTask?.engine && i === messages.length - 2 && !running}
               isCopied={copiedMessage === i}
+              isCopyFailed={copyFailedMessage === i}
               running={running}
               historyLoading={historyLoading}
               historyDetailBusy={historyDetailBusy}

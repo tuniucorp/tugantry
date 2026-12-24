@@ -74,6 +74,10 @@ func (s *Server) processDingTalkPersonalMessage(ctx context.Context, message din
 	if err != nil {
 		return "暂时无法读取 Skill 设置，请稍后重试。", err
 	}
+	disabledSkills, err = s.disableLocalComputerForSharedTask(ctx, owner.Subject, task.ID, disabledSkills)
+	if err != nil {
+		return "暂时无法读取任务共享状态，请稍后重试。", err
+	}
 	prompter, ok := s.agent.(runtime.TaskPrompter)
 	if !ok {
 		return "Agent Runtime 暂不可用。", errors.New("task prompter unavailable")
