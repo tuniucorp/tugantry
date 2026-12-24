@@ -824,3 +824,42 @@ func TestUpsertDirectoryUserMigratesLegacyBuiltinUsernameConflict(t *testing.T) 
 		t.Fatal("expected duplicate username across non-builtin subjects to fail")
 	}
 }
+
+func TestDirectoryUserByEmailUniqueAndAmbiguous(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	alice := DirectoryUser{
+		Subject:     "sub-alice",
+		ResourceKey: "rk-alice",
+		Username:    "alice",
+		DisplayName: "Alice Wang",
+		Email:       "Alice.Wang@Acme.Example",
+	}
+	if err = s.UpsertDirectoryUser(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.DirectoryUserByEmail(ctx, "alice.wang@acme.example")
+	if err != nil || got.Subject != alice.Subject {
+		t.Fatalf("expected unique case-insensitive match, got %+v err=%v", got, err)
+	}
+	if _, err = s.DirectoryUserByEmail(ctx, ""); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected ErrNoRows for empty email, got %v", err)
+	}
+	// Duplicate email across two users must fail closed.
+	if err = s.UpsertDirectoryUser(ctx, DirectoryUser{
+		Subject:     "sub-alice-2",
+		ResourceKey: "rk-alice-2",
+		Username:    "alice2",
+		DisplayName: "Alice Duplicate",
+		Email:       "alice.wang@acme.example",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DirectoryUserByEmail(ctx, "alice.wang@acme.example"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected ambiguous email to fail closed with ErrNoRows, got %v", err)
+	}
+}

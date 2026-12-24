@@ -4,10 +4,69 @@ import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
 import rehypeKatex from "rehype-katex";
 
-export const mathRemarkPlugins = [remarkGfm, remarkMath, remarkSpacedStrong];
+export const mathRemarkPlugins = [remarkGfm, remarkTrimCjkAutolinks, remarkMath, remarkSpacedStrong];
 export const mathRehypePlugins = [[rehypeKatex, { trust: false, strict: "ignore", maxExpand: 1000, maxSize: 20 }]];
 const parser = unified().use(remarkParse).use(remarkMath);
 const protectedTypes = new Set(["code", "inlineCode", "link", "image", "linkReference", "imageReference", "definition", "html", "math", "inlineMath"]);
+
+// GFM autolink literals greedily swallow trailing CJK punctuation and prose
+// (e.g. "https://example.com，页面标题"). Split only bare autolinks while keeping
+// explicit [label](url) / <url> links and valid CJK path segments intact.
+const cjkStopPattern = /[，。、；：！？（）【】《》「」『』“”‘’\u3000-\u303f\uff00-\uffef]/u;
+const hostNonAsciiPattern = /[^\x21-\x7e]/u;
+
+function splitCjkAutolinkTail(label) {
+  const schemeMatch = /^(https?:\/\/)?([^/?#]+)(.*)$/u.exec(label);
+  if (!schemeMatch) return null;
+  const [, scheme = "", host, rest] = schemeMatch;
+  let cut = -1;
+  const hostNonAscii = hostNonAsciiPattern.exec(host);
+  if (hostNonAscii) {
+    cut = scheme.length + hostNonAscii.index;
+  } else if (rest) {
+    const restStop = cjkStopPattern.exec(rest);
+    if (restStop) cut = scheme.length + host.length + restStop.index;
+  }
+  if (cut <= scheme.length) return null;
+  const cleanLabel = label.slice(0, cut);
+  const tail = label.slice(cut);
+  if (!cleanLabel || !tail) return null;
+  // Require a valid-looking domain dot or localhost in the remaining host.
+  const remainingHost = cleanLabel.slice(scheme.length).split(/[/?#]/, 1)[0];
+  if (!remainingHost || (!remainingHost.includes(".") && remainingHost !== "localhost")) return null;
+  return { cleanLabel, tail };
+}
+
+function remarkTrimCjkAutolinks() {
+  return (tree, file) => {
+    const source = String(file);
+    function visit(parent) {
+      if (!parent || !Array.isArray(parent.children)) return;
+      parent.children = parent.children.flatMap((node) => {
+        if (node.type === "link" && Array.isArray(node.children) && node.children.length === 1 && node.children[0].type === "text") {
+          const start = node.position?.start?.offset;
+          const end = node.position?.end?.offset;
+          const raw = start !== undefined && end !== undefined ? source.slice(start, end) : "";
+          const label = node.children[0].value;
+          const isBareAutolink = raw === label && !raw.startsWith("[") && !raw.startsWith("<") && (node.url === label || node.url === `http://${label}`);
+          if (isBareAutolink) {
+            const split = splitCjkAutolinkTail(label);
+            if (split) {
+              const prefix = node.url.startsWith("http://") && !label.startsWith("http://") ? "http://" : "";
+              return [
+                { ...node, url: prefix + split.cleanLabel, children: [{ type: "text", value: split.cleanLabel }] },
+                { type: "text", value: split.tail },
+              ];
+            }
+          }
+        }
+        visit(node);
+        return [node];
+      });
+    }
+    visit(tree);
+  };
+}
 
 // Display-only tolerance for plain prose such as ** text **. Work on parsed
 // text, never raw Markdown replacement, so code, URLs and math remain intact.

@@ -980,6 +980,33 @@ func (s *Store) DirectoryUserByUsername(ctx context.Context, username string) (D
 	return user, err
 }
 
+func (s *Store) DirectoryUserByEmail(ctx context.Context, email string) (DirectoryUser, error) {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return DirectoryUser{}, sql.ErrNoRows
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT subject,resource_key,username,display_name,email FROM directory_users WHERE LOWER(TRIM(email))=? LIMIT 2`, normalized)
+	if err != nil {
+		return DirectoryUser{}, err
+	}
+	defer rows.Close()
+	var user DirectoryUser
+	count := 0
+	for rows.Next() {
+		if err = rows.Scan(&user.Subject, &user.ResourceKey, &user.Username, &user.DisplayName, &user.Email); err != nil {
+			return DirectoryUser{}, err
+		}
+		count++
+	}
+	if err = rows.Err(); err != nil {
+		return DirectoryUser{}, err
+	}
+	if count != 1 {
+		return DirectoryUser{}, sql.ErrNoRows
+	}
+	return user, nil
+}
+
 func (s *Store) DirectoryUserBySubject(ctx context.Context, subject string) (DirectoryUser, error) {
 	var user DirectoryUser
 	err := s.db.QueryRowContext(ctx, `SELECT subject,resource_key,username,display_name,email FROM directory_users WHERE subject=?`, strings.TrimSpace(subject)).

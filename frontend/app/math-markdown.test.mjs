@@ -48,3 +48,25 @@ test("untrusted commands cannot create links, images or raw HTML", () => {
  assert.doesNotMatch(render('<script>alert(1)</script>'),/<script/);
  assert.match(render(String.raw`$\def\a{\a}\a$`),/katex-error/);
 });
+test("trims CJK punctuation and prose tails from bare GFM autolinks without breaking explicit links", () => {
+ assert.equal(
+  render("访问 https://example.com，页面标题为示例。"),
+  '<p>访问 <a href="https://example.com">https://example.com</a>，页面标题为示例。</p>',
+ );
+ assert.equal(
+  render("打开 https://example.com页面标题"),
+  '<p>打开 <a href="https://example.com">https://example.com</a>页面标题</p>',
+ );
+ assert.equal(
+  render("查看 https://example.com/docs/指南，请核对。"),
+  '<p>查看 <a href="https://example.com/docs/%E6%8C%87%E5%8D%97">https://example.com/docs/指南</a>，请核对。</p>',
+ );
+ assert.equal(
+  render("访问 www.example.com，点击进入"),
+  '<p>访问 <a href="http://www.example.com">www.example.com</a>，点击进入</p>',
+ );
+ assert.equal(
+  render("显式链接 [查看文档](https://example.com/path)，后文。"),
+  '<p>显式链接 <a href="https://example.com/path">查看文档</a>，后文。</p>',
+ );
+});
