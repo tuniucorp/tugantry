@@ -81,9 +81,10 @@ export function resolveToolProxyTarget({ url = "", principal = "", token = "", t
   const parsedPort = Number(env.BRIDGE_PORT || env.PORT || 8787);
   const port = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 8787;
   const baseURL = String(env.TUGANTRY_TOOL_PROXY_URL || `http://127.0.0.1:${port}/internal/v1/tool-proxy`).trim().replace(/\/+$/u, "");
+  const cwd = typeof process?.cwd === "function" ? process.cwd() : "";
   return {
     endpoint: `${baseURL}/${tool}`,
-    headers: {},
+    headers: cwd ? { "x-tugantry-cwd": cwd } : {},
     direct: false,
   };
 }
@@ -126,8 +127,7 @@ export async function forwardToolProxyRequest(targets, toolKey, req, res, worker
   }
   const outboundHeaders = {
     authorization: `Bearer ${target.token}`,
-    "x-tugantry-principal": target.principal,
-    "x-tugantry-principal": target.principal,
+    "x-tugantry-principal": workerContext?.principal || target.principal,
   };
   for (const headerName of ALLOWED_FORWARD_HEADERS) {
     const rawValue = req.headers[headerName];

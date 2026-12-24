@@ -546,6 +546,11 @@ serve_backend() {
   export DINGTALK_BOT_CLIENT_ID="$(env_value DINGTALK_BOT_CLIENT_ID)"
   export DINGTALK_BOT_CLIENT_SECRET="$(env_value DINGTALK_BOT_CLIENT_SECRET)"
   export DINGTALK_BOT_CARD_TEMPLATE_ID="$(env_value DINGTALK_BOT_CARD_TEMPLATE_ID)"
+  export DINGTALK_WORKER_TOKEN="$(env_value DINGTALK_WORKER_TOKEN)"
+  export WECOM_WORKER_URL="$(env_value WECOM_WORKER_URL)"
+  export WECOM_WORKER_TOKEN="$(env_value WECOM_WORKER_TOKEN)"
+  session_secret=$(env_value SESSION_SECRET)
+  if [[ -n "$session_secret" ]]; then export SESSION_SECRET="$session_secret"; fi
   export ALLOWED_ORIGINS="${DEV_PUBLIC_URLS:-${DEV_PUBLIC_URL:-http://127.0.0.1:3000}}"
   export DATABASE_PATH="$root/.local-pvc/backend/tugantry.db"
   if [[ "$mode" == pi && "${DEV_RUNTIME_TOPOLOGY:-single}" != dual ]]; then export LOCAL_GITEA_CREDENTIAL_FILE="$root/.local-secrets/runtime-auth/gitea/credential.json"; fi

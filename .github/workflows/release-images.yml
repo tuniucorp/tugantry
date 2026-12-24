@@ -47,6 +47,10 @@ jobs:
             context: .
             dockerfile: browser/Dockerfile
             build_args: ""
+          - image: tugantry-wecom-worker
+            context: .
+            dockerfile: workers/wecom-worker/Dockerfile
+            build_args: ""
     steps:
       - uses: actions/checkout@v4
 

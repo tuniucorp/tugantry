@@ -64,6 +64,9 @@ services:
       TUGANTRY_XHS_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/xiaohongshu/execute
       TUGANTRY_XHS_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
       TUGANTRY_XHS_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
+      TUGANTRY_WECOM_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/wecom/execute
+      TUGANTRY_WECOM_PRINCIPAL: ${LOCAL_RESOURCE_KEY:-local-developer}
+      TUGANTRY_WECOM_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
       TUGANTRY_TASK_ADMIN_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}/internal/v1/task-admin/execute
       TUGANTRY_TASK_ADMIN_TOKEN: ${LOCAL_BRIDGE_TOKEN:-local-development-bridge-token-only}
       GIT_CONFIG_GLOBAL: /var/run/tugantry/git-author/config
@@ -238,6 +241,51 @@ services:
     healthcheck:
       <<: *worker-healthcheck
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8795/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      start_period: 5s
+
+  dingtalk-worker:
+    <<: *hardened-worker
+    profiles: ["dingtalk", "channels"]
+    image: ${DINGTALK_WORKER_LOCAL_IMAGE:-tugantry/backend:local}
+    build:
+      context: backend
+      dockerfile: Dockerfile
+    command: ["/dingtalk-worker"]
+    environment:
+      LISTEN_ADDR: ":8806"
+      BACKEND_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}
+      DINGTALK_WORKER_TOKEN: ${DINGTALK_WORKER_TOKEN:?set DINGTALK_WORKER_TOKEN (>=32 chars)}
+      DINGTALK_BOT_CLIENT_ID: ${DINGTALK_BOT_CLIENT_ID:?set DINGTALK_BOT_CLIENT_ID}
+      DINGTALK_BOT_CLIENT_SECRET: ${DINGTALK_BOT_CLIENT_SECRET:?set DINGTALK_BOT_CLIENT_SECRET}
+      DINGTALK_BOT_CARD_TEMPLATE_ID: ${DINGTALK_BOT_CARD_TEMPLATE_ID:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${DINGTALK_WORKER_HOST_PORT:-8806}:8806"
+
+  wecom-worker:
+    <<: *hardened-worker
+    profiles: ["wecom", "channels"]
+    image: ${WECOM_WORKER_LOCAL_IMAGE:-tugantry/wecom-worker:local}
+    build:
+      context: .
+      dockerfile: workers/wecom-worker/Dockerfile
+    environment:
+      PORT: "8805"
+      WECOM_STREAM_TRANSPORT: ${WECOM_STREAM_TRANSPORT:-direct}
+      WECOM_WORKER_TOKEN: ${WECOM_WORKER_TOKEN:?set WECOM_WORKER_TOKEN (>=32 chars)}
+      WECOM_BOT_ID: ${WECOM_BOT_ID:?set WECOM_BOT_ID}
+      WECOM_BOT_SECRET: ${WECOM_BOT_SECRET:?set WECOM_BOT_SECRET}
+      WECOM_BACKEND_URL: http://host.docker.internal:${LOCAL_BACKEND_PORT:-8080}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${WECOM_WORKER_HOST_PORT:-8807}:8805"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,uid=10001,gid=10001
+    healthcheck:
+      <<: *worker-healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8805/livez').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       start_period: 5s
 
   file-browser:

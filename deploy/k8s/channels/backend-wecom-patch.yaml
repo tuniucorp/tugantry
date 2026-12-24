@@ -1,0 +1,21 @@
+# Strategic-merge patch wiring WeCom AIBot Worker integration into tugantry-backend.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: WECOM_WORKER_URL
+              value: http://tugantry-wecom-worker:8805
+            - name: WECOM_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-wecom-secrets
+                  key: worker-token

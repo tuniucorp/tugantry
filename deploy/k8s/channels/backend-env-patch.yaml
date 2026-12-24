@@ -1,0 +1,32 @@
+# Strategic-merge patch wiring both DingTalk and WeCom channel workers into tugantry-backend.
+# If enabling only one channel, apply backend-dingtalk-patch.yaml or backend-wecom-patch.yaml instead.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: DINGTALK_BOT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: client-id
+            - name: DINGTALK_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: worker-token
+            - name: WECOM_WORKER_URL
+              value: http://tugantry-wecom-worker:8805
+            - name: WECOM_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-wecom-secrets
+                  key: worker-token

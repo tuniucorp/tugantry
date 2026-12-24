@@ -35,6 +35,7 @@ type Bridge struct {
 	personalModelResolver func(context.Context, string) (string, string, error)
 	base, token           string
 	runtimePrincipal      string
+	allowMultiPrincipal   bool
 	client                *http.Client
 	streamClient          *http.Client
 	files                 *url.URL
@@ -213,16 +214,33 @@ func (b *Bridge) AuthenticateSCMRuntime(_ context.Context, principal, token stri
 
 func (b *Bridge) AuthenticateSCMGitTicket(_ context.Context, value string) (SCMGitTicket, bool) {
 	ticket, ok := validateSCMGitTicket(value, []byte(b.token), time.Now())
-	if !ok || b.runtimePrincipal == "" || ticket.Principal != b.runtimePrincipal {
+	if !ok || !validBridgePrincipal(ticket.Principal) || (!b.allowMultiPrincipal && (b.runtimePrincipal == "" || ticket.Principal != b.runtimePrincipal)) {
 		return SCMGitTicket{}, false
 	}
 	return ticket, true
 }
 
-// authenticateRuntime reuses the local Bridge bearer token. Bridge mode is
-// restricted to the single-user local development topology.
+func validBridgePrincipal(principal string) bool {
+	if len(principal) == 0 || len(principal) > 256 {
+		return false
+	}
+	for i := 0; i < len(principal); i++ {
+		c := principal[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':') {
+			return false
+		}
+	}
+	return true
+}
+
+// authenticateRuntime reuses the local Bridge bearer token. Single-user local
+// topologies bind one explicit principal; shared multi-tenant bridge topologies
+// (AUTH_MODE=builtin/oidc) opt in via SetAllowMultiPrincipal(true).
 func (b *Bridge) authenticateRuntime(principal, token string) bool {
-	if b.runtimePrincipal == "" || principal != b.runtimePrincipal || token == "" || len(token) != len(b.token) {
+	if !validBridgePrincipal(principal) || token == "" || len(token) != len(b.token) {
+		return false
+	}
+	if !b.allowMultiPrincipal && (b.runtimePrincipal == "" || principal != b.runtimePrincipal) {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(token), []byte(b.token)) == 1
@@ -1825,6 +1843,7 @@ var _ workspace.NavigationMigrator = (*Bridge)(nil)
 // Local Bridge credentials are valid only for the explicitly configured user.
 // An unconfigured Bridge fails closed; routing tables do not grant identities.
 func (b *Bridge) SetRuntimePrincipal(principal string) { b.runtimePrincipal = principal }
+func (b *Bridge) SetAllowMultiPrincipal(allow bool)    { b.allowMultiPrincipal = allow }
 func (b *Bridge) AuthenticateTaskAdminRuntime(_ context.Context, principal, token string) bool {
 	return b.authenticateRuntime(principal, token)
 }

@@ -1,0 +1,63 @@
+# Optional baseline NetworkPolicies for deploy/k8s/channels/ (requires NetworkPolicy-capable CNI).
+# Apply manually if using NetworkPolicy enforcement:
+#   kubectl apply -f deploy/k8s/channels/network-policy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-dingtalk-worker
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app: tugantry-dingtalk-worker
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 443
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tugantry-wecom-worker
+  namespace: tugantry
+spec:
+  podSelector:
+    matchLabels:
+      app: tugantry-wecom-worker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8805
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+        - protocol: TCP
+          port: 443
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tugantry-backend
+      ports:
+        - protocol: TCP
+          port: 8080

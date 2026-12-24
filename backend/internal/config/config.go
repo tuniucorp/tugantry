@@ -461,6 +461,9 @@ func Load() (Config, error) {
 	if c.DingTalkWorkerToken != "" && len(c.DingTalkWorkerToken) < 32 {
 		return c, errors.New("DINGTALK_WORKER_TOKEN must contain at least 32 characters")
 	}
+	if c.Environment != "test" && (c.DingTalkWorkerToken != "" || c.WeComWorkerToken != "") && len(c.SessionSecret) < 32 {
+		return c, errors.New("SESSION_SECRET must contain at least 32 characters when DingTalk or WeCom worker integration is enabled")
+	}
 	if c.RuntimeMode == "bridge" && c.RuntimeBridgeToken == "" {
 		return c, errors.New("RUNTIME_BRIDGE_TOKEN is required")
 	}
@@ -753,6 +756,9 @@ func rejectTemplatePlaceholderSecrets(c Config) error {
 		"replace-with-at-least-32-chars-random-frp-token":                {},
 		"replace-with-your-oidc-client-secret":                           {},
 		"replace-with-your-llm-api-key":                                  {},
+		"replace-with-at-least-32-chars-random-dingtalk-worker-token":    {},
+		"replace-with-at-least-32-chars-random-wecom-worker-token":       {},
+		"replace-with-your-dingtalk-client-id":                           {},
 	}
 	for name, val := range map[string]string{
 		"SESSION_SECRET":             c.SessionSecret,
@@ -763,6 +769,9 @@ func rejectTemplatePlaceholderSecrets(c Config) error {
 		"LLM_API_KEY":                c.LiteLLMAPIKey,
 		"DEEPSEEK_API_KEY":           c.DeepSeekAPIKey,
 		"ANTHROPIC_API_KEY":          c.AnthropicAPIKey,
+		"DINGTALK_WORKER_TOKEN":      c.DingTalkWorkerToken,
+		"DINGTALK_BOT_CLIENT_ID":     c.DingTalkBotClientID,
+		"WECOM_WORKER_TOKEN":         c.WeComWorkerToken,
 	} {
 		if _, isPlaceholder := placeholders[strings.TrimSpace(val)]; isPlaceholder {
 			return fmt.Errorf("%s must replace template placeholder value in %s environment", name, c.Environment)

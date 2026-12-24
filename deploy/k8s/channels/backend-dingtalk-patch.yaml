@@ -1,0 +1,24 @@
+# Strategic-merge patch wiring DingTalk Stream Bot integration into tugantry-backend.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tugantry-backend
+  namespace: tugantry
+spec:
+  template:
+    spec:
+      containers:
+        - name: backend
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            - name: DINGTALK_BOT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: client-id
+            - name: DINGTALK_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: tugantry-dingtalk-secrets
+                  key: worker-token

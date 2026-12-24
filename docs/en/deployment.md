@@ -66,6 +66,7 @@ The `deploy/k8s/` directory provides Kustomize manifests for Kubernetes deployme
 
 - **Local Computer Connector**: Configure `local-computer` either via environment variables (`CONNECTOR_ENABLED=true`, `CONNECTOR_FRP_*`, `CONNECTOR_*_DOWNLOAD_URL`) or dynamically at runtime under **SKILLS -> 本地电脑使用** without hardcoding internal domains. See [connector/README.md](../../connector/README.en.md) for desktop client packaging and custom Server URL pairing.
 - **Android Client App (`android/`)**: Set `enable_android_downloads = true` in OpenTofu (or configure `ANDROID_DOWNLOADS_MANIFEST_URL` / `ANDROID_DOWNLOAD_URL` / `ANDROID_VERSION`) to host signed APK installers under `/downloads/android/`, or configure custom external release URLs under Web **Settings -> 手机客户端（Android）**. See [android/README.en.md](../../android/README.en.md) for signing and CI release details.
+- **DingTalk & WeCom Channels (`deploy/k8s/channels/`)**: Enable DingTalk Stream Bot (`dingtalk-worker`) and/or WeCom AIBot (`wecom-worker`) via the isolated Kubernetes overlay ([deploy/k8s/channels/README.en.md](../../deploy/k8s/channels/README.en.md)) or optional Docker Compose `--profile channels` services. See [Chat Channels Guide](channels.md) for setup and pairing steps.
 
 Deploy and verify security invariants:
 

@@ -66,6 +66,7 @@
 
 - **本地电脑连接器（Local Computer Connector）**：无需硬编码任何内部域名：管理员既可通过环境变量预置（`CONNECTOR_ENABLED=true`、`CONNECTOR_FRP_*`、`CONNECTOR_*_DOWNLOAD_URL`），也可直接进入 Web UI 的 **SKILLS 配置 → 本地电脑使用** 页面动态配置 FRP 服务端、可信 CA 证书、鉴权 Token 与各平台安装包下载链接。客户端打包与自定义服务器地址配对请见 [connector/README.md](../connector/README.md)。
 - **Android 手机端（`android/`）**：在 OpenTofu 中开启 `enable_android_downloads = true`（或配置 `ANDROID_DOWNLOADS_MANIFEST_URL` / `ANDROID_DOWNLOAD_URL` / `ANDROID_VERSION`）后，集群会在 `/downloads/android/` 托管签名 APK 与安装引导页；管理员也可在 Web UI **设置 → 手机客户端（Android）** 中覆写下载链接，用户可直接复制服务器地址或通过 `tugantry://connect` 一键填入连接。详情见 [android/README.md](../android/README.md)。
+- **钉钉与企业微信通道（`deploy/k8s/channels/`）**：通过独立 Kubernetes overlay（[deploy/k8s/channels/README.md](../deploy/k8s/channels/README.md)）或 `docker-compose.pi.yml` 的 `--profile channels` 按需启用钉钉机器人（`dingtalk-worker`）与企业微信（`wecom-worker`），完整配置与绑定步骤见 [协同通道接入指南](channels.md)。
 
 部署与安全校验步骤：
 
